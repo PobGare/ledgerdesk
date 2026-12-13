@@ -1,85 +1,500 @@
-import React,{useState,useEffect} from 'react'
-import {createRoot} from 'react-dom/client'
-import {Layers,LayoutDashboard,Users,Folder,SquareCheck,Receipt,Shield,History,LogOut,Plus,ArrowUpRight,Search} from 'lucide-react'
-import './app.css'
-
-type Row={id:number,name:string,parent:string,parentId:number,status:string,due:string,amount:number,email:string,role:string,actor:string,action:string,at:string,client:string,total:number,done:number}
-type User={email:string,viewer:boolean,admin:boolean,states:Record<string,string[]>}
-type Summary={clients:number,tasks:number,paid:number,unpaid:number,projects:Row[],balances:Row[]}
-const nav={overview:LayoutDashboard,clients:Users,projects:Folder,tasks:SquareCheck,invoices:Receipt,accounts:Shield,activity:History}
-const money=(v:number)=>v.toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:0})
-const cap=(v:string)=>v[0].toUpperCase()+v.slice(1)
-async function api(path:string,body?:unknown,method=body?'POST':'GET'){
- const r=await fetch('/api/'+path,{method,headers:{'X-Desk':'1','Content-Type':'application/json'},body:JSON.stringify(body)})
- const text=await r.text()
- if(!r.ok){
- if(r.status===401&&path!=='login'&&path!=='me')location.reload()
- throw Error(r.status===401?'Check your email and password.':text.startsWith('"')?JSON.parse(text):r.status===429?'Try again in one minute.':'Request failed. Check the form and retry.')
- }
- return text?JSON.parse(text):null
+import { lazy, Suspense, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BrowserRouter,
+  Link,
+  NavLink,
+  useLocation,
+  useNavigate,
+  Navigate,
+} from "react-router-dom";
+import { QueryClientProvider, useMutation } from "@tanstack/react-query";
+import {
+  PanelsTopLeft,
+  Users,
+  Folder,
+  SquareCheck,
+  Receipt,
+  History,
+  ChartNoAxesCombined,
+  Settings,
+  PanelLeft,
+  ChevronRight,
+  Search,
+  Bell,
+  Sun,
+  Moon,
+  LogOut,
+  ArrowRight,
+  Plus,
+  ChevronsUpDown,
+  Layers2,
+} from "lucide-react";
+import {
+  cache,
+  api,
+  useData,
+  State,
+  Modal,
+  Desk,
+  Avatar,
+  cap,
+  states,
+  type Session,
+  type Entity,
+  date,
+  useDelay,
+} from "./src/core";
+import Editor from "./src/Editor";
+import "@fontsource-variable/inter";
+import "./app.css";
+const Dashboard = lazy(() => import("./src/Dashboard")),
+  Records = lazy(() => import("./src/Records")),
+  Details = lazy(() => import("./src/Details")),
+  Preferences = lazy(() => import("./src/Preferences"));
+const nav = {
+  overview: PanelsTopLeft,
+  clients: Users,
+  projects: Folder,
+  tasks: SquareCheck,
+  invoices: Receipt,
+  analytics: ChartNoAxesCombined,
+  activity: History,
+  settings: Settings,
+};
+const brand = (
+  <div className="brand">
+    <i>
+      <Layers2 />
+    </i>
+    <span>Ledgerdesk</span>
+  </div>
+);
+function Login() {
+  const login = useMutation({
+    mutationFn: ([path, data]: [string, unknown]) => api(path, data),
+    onSuccess: () => cache.invalidateQueries(),
+  });
+  return (
+    <div className="login">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          login.mutate([
+            "login",
+            Object.fromEntries(new FormData(e.currentTarget)),
+          ]);
+        }}
+      >
+        {brand}
+        <h1>Welcome back</h1>
+        <small>Sign in to your workspace</small>
+        <label>
+          Email
+          <input name="email" type="email" required autoComplete="username" />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            required
+            autoComplete="current-password"
+          />
+        </label>
+        {login.error && <p role="alert">{login.error.message}</p>}
+        <button className="primary" disabled={login.isPending}>
+          Sign in <ArrowRight />
+        </button>
+        <hr />
+        <button
+          className="outline"
+          type="button"
+          disabled={login.isPending}
+          onClick={() => login.mutate(["demo", {}])}
+        >
+          Explore demo <ArrowRight />
+        </button>
+        <small>Read-only access · Fictional business data</small>
+      </form>
+    </div>
+  );
 }
-function Dashboard({data:d,go}:{data:Summary,go:(s:string)=>void}){
- return <><section className="stats">{[['Paid invoices',money(d.paid),'invoices'],['Outstanding',money(d.unpaid),'invoices'],['Active clients',String(d.clients),'clients'],['Open tasks',String(d.tasks),'tasks']].map(([label,value,key])=><button key={label} onClick={()=>go(key)}>{label}<ArrowUpRight/><strong>{value}</strong></button>)}</section>
- <section className="split"><article><h2>Recent projects</h2>{d.projects.map(x=><button className="row" key={x.name+x.client} onClick={()=>go('projects')}><span><b>{x.name}</b><small>{x.client} · {x.status}</small></span><span>{x.done} / {x.total} tasks<progress value={x.done} max={x.total||1}/></span></button>)}</article>
- <article><h2>Awaiting payment</h2>{d.balances.map(x=><button className="row" key={x.name+x.client} onClick={()=>go('invoices')}><span><b>{x.client}</b><small>{x.name} · Due {x.due}</small></span>{money(x.amount)}</button>)}{!d.balances.length&&'All caught up.'}</article></section></>
+type Hits = Record<
+  string,
+  { id: number; name: string; parent: string; due: string; assigned: boolean }[]
+>;
+function Palette({
+  close,
+  create,
+  add,
+  toggle,
+}: {
+  close: () => void;
+  create: boolean;
+  add: (k: string) => void;
+  toggle: () => void;
+}) {
+  const [q, set] = useState(""),
+    [index, select] = useState(0),
+    navigate = useNavigate(),
+    query = useDelay(q);
+  const result = useData<Hits>(
+    "search?q=" + encodeURIComponent(query),
+    !!query && !create,
+  );
+  const { data } = useData<Session>("me");
+  const actions = Object.keys(states)
+    .filter(
+      (k) =>
+        data?.user.role !== "Viewer" &&
+        (k !== "invoices" || data?.user.role === "Admin"),
+    )
+    .map((k) => ({
+      group: "Create",
+      name: "New " + k.slice(0, -1),
+      run: () => add(k),
+    }));
+  const options = [
+    ...(create
+      ? []
+      : Object.keys(nav).map((k) => ({
+          group: "Navigate",
+          name: cap(k),
+          run: () => navigate("/" + k),
+        }))),
+    ...actions,
+    ...(create
+      ? []
+      : [{ group: "Appearance", name: "Switch theme", run: toggle }]),
+  ].filter((x) => x.name.toLowerCase().includes(q.toLowerCase()));
+  if (query === q && query)
+    for (const [k, list] of Object.entries(result.data ?? {}))
+      for (const r of list)
+        options.push({
+          group: cap(k),
+          name: r.name + " · " + r.parent,
+          run: () => navigate("/" + k + "/" + r.id),
+        });
+  function run(i: number) {
+    if (options[i]) {
+      close();
+      options[i].run();
+    }
+  }
+  const active = Math.min(index, options.length - 1);
+  useEffect(() => {
+    document
+      .getElementById("hit" + active)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+  return (
+    <div
+      onKeyDown={(e) => {
+        if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) {
+          e.preventDefault();
+          if (e.key === "Enter") run(active);
+          else
+            select(
+              (active + (e.key === "ArrowDown" ? 1 : -1) + options.length) %
+                (options.length || 1),
+            );
+        }
+      }}
+    >
+      {!create && (
+        <input
+          autoFocus
+          aria-label="Global search"
+          placeholder="Search records or type a command…"
+          maxLength={100}
+          onChange={(e) => {
+            set(e.target.value);
+            select(0);
+          }}
+        />
+      )}
+      {options.map((x, i) => {
+        const n = x.name.toLowerCase().indexOf(q.toLowerCase());
+        return (
+          <div key={i}>
+            {options[i - 1]?.group !== x.group && <h3>{x.group}</h3>}
+            <button
+              className="command"
+              id={"hit" + i}
+              aria-current={active === i}
+              onFocus={() => select(i)}
+              onClick={() => run(i)}
+            >
+              <span>
+                {n < 0 ? (
+                  x.name
+                ) : (
+                  <>
+                    {x.name.slice(0, n)}
+                    <mark>{x.name.slice(n, n + q.length)}</mark>
+                    {x.name.slice(n + q.length)}
+                  </>
+                )}
+              </span>
+              <ChevronRight />
+            </button>
+          </div>
+        );
+      })}
+      {(result.isFetching || q !== query) && <State />}
+      {!options.length && query === q && !result.isFetching && (
+        <State empty error={result.error} />
+      )}
+    </div>
+  );
 }
-function App(){
- const [user,setUser]=useState<User>(),[kind,K]=useState('overview'),[q,Q]=useState(''),[status,S]=useState(''),[page,P]=useState(1),[version,V]=useState(0)
- const [summary,D]=useState<Summary>(),[rows,R]=useState<Row[]>([]),[count,C]=useState(0),[options,O]=useState<Row[]>([]),[edit,E]=useState<Partial<Row>|null>(null),[error,F]=useState(''),[busy,B]=useState(false)
- const home=kind==='overview',account=kind==='accounts',audit=kind==='activity',client=kind==='clients',billing=kind==='invoices',parent=kind==='tasks'?'projects':'clients'
- const writable=!user?.viewer&&!audit&&(!billing||user?.admin)
- function go(k:string){K(k);Q('');S('');P(1);F('');R([]);C(0);D(undefined);V(v=>v+1)}
- useEffect(()=>{api('me').then(setUser).catch(()=>{})},[])
- useEffect(()=>{
- if(!user)return
- let active=true
- const timer=setTimeout(async()=>{
- try{
- const data=await api(home?kind:kind+'?'+new URLSearchParams({q,status,page:String(page)}))
- if(!active)return
- if(home)D(data)
- else{R(data.items);C(data.count);if(!data.items.length&&page>1)P(page-1)}
- }catch(e){if(active)F((e as Error).message)}
- },150)
- return ()=>{active=false;clearTimeout(timer)}
- },[user,kind,q,status,page,version])
- async function perform(fn:()=>Promise<void>){
- F('');B(true);try{await fn()}catch(e){F((e as Error).message)}finally{B(false)}
- }
- function open(row:Partial<Row>){perform(async()=>{
- if(!client&&!account)O(await api('options/'+parent))
- E(row)
- })}
- function submit(e:React.FormEvent<HTMLFormElement>){
- e.preventDefault()
- const values=Object.fromEntries(new FormData(e.currentTarget))
- perform(async()=>{
- if(!user){await api('login',values);setUser(await api('me'));return}
- await api(kind+(edit?.id?'/'+edit.id:''),{...values,amount:values.amount?Number(values.amount):null,parentId:values.parentId?Number(values.parentId):null,due:values.due||null},edit?.id?'PUT':'POST')
- E(null);V(v=>v+1)
- })
- }
- const warning=error&&<p role="alert">{error}</p>
- const brand=<h2><Layers/>Ledgerdesk</h2>
- const credentials=<><label>Email<input name="email" type="email" required autoComplete="username" defaultValue={user?'':'admin@example.test'}/></label><label>Password<input name="password" type="password" minLength={user?12:1} required autoComplete={user?'new-password':'current-password'}/></label></>
- if(!user)return <form className="login" onSubmit={submit}>{brand}<h1>Sign in</h1><p>Fictional demo workspace</p>{credentials}{warning}<button className="primary" disabled={busy}>Sign in</button><button disabled={busy} type="button" onClick={()=>perform(async()=>{await api('demo',{});setUser(await api('me'))})}>Explore read-only demo <ArrowUpRight/></button></form>
- const singular=kind.slice(0,-1)
- return <><aside>{brand}<nav>{Object.entries(nav).map(([k,Icon])=>(user.admin||!['accounts','activity'].includes(k))&&<button key={k} aria-current={kind===k} onClick={()=>go(k)}><Icon/>{cap(k)}</button>)}</nav><button onClick={()=>perform(async()=>{await api('logout',{});location.reload()})}><LogOut/>Sign out</button></aside>
- <main><header><span>Workspace / {cap(kind)}</span><span>{user.email} · {user.admin?'Admin':user.viewer?'Read only':'Member'}</span></header>
- <div className="row"><div><h1>{cap(kind)}</h1><small>Fictional business data · USD</small></div>{home?<button className="primary" onClick={()=>go('projects')}>View projects <ArrowUpRight/></button>:writable&&<button className="primary" onClick={()=>open({})}><Plus/>New {singular}</button>}</div>
- {!edit&&warning}
- {home?summary&&<Dashboard data={summary} go={go}/>:<>
- <section className="filters"><label><Search/><input type="search" placeholder={'Search '+kind} aria-label={'Search '+kind} maxLength={100} value={q} onChange={e=>{Q(e.target.value);P(1)}}/></label>{user.states[kind]&&<select aria-label="Filter by status" value={status} onChange={e=>{S(e.target.value);P(1)}}><option value="">All statuses</option>{user.states[kind].map(s=><option key={s}>{s}</option>)}</select>}</section>
- <article>{rows.map(x=><button key={x.id} className="row" disabled={account||!writable} onClick={()=>open(x)}><span><b>{x.name||x.action||x.email}</b><small>{audit?x.actor:client?x.email:x.parent} {x.due&&' · '+x.due}</small></span>{billing&&money(x.amount)}<span>{audit?new Date(x.at).toLocaleString():x.status||x.role}</span></button>)}{!rows.length&&<p>No matching records</p>}</article>
- <footer><button disabled={page===1} onClick={()=>P(page-1)}>Previous</button>{count} records · Page {page}<button disabled={page*10>=count} onClick={()=>P(page+1)}>Next</button></footer></>}
- {edit&&<dialog ref={x=>{if(x&&!x.open)x.showModal()}} onCancel={()=>E(null)}><form onSubmit={submit}><h2>{edit.id?'Edit':'New'} {singular}</h2>
- {account?<>{credentials}<label>Role<select name="role"><option>Member</option><option>Admin</option></select></label></>:<>
- <label>Name<input required name="name" maxLength={90} defaultValue={edit.name}/></label>
- {client?<label>Email<input type="email" required name="email" defaultValue={edit.email}/></label>:<label>{cap(parent.slice(0,-1))}<select required name="parentId" defaultValue={edit.parentId}><option value="">Choose…</option>{options.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}</select></label>}
- <label>Status<select name="status" defaultValue={edit.status}>{user.states[kind].map(s=><option key={s}>{s}</option>)}</select></label>
- {billing&&<label>Amount (USD)<input type="number" step=".01" min=".01" required name="amount" defaultValue={edit.amount}/></label>}
- {!client&&<label>Due date<input type="date" name="due" required={billing} defaultValue={edit.due||''}/></label>}</>}
- {warning}<footer>{edit.id&&user.admin&&<button type="button" disabled={busy} onClick={()=>confirm('Delete this record?')&&perform(async()=>{await api(kind+'/'+edit.id,undefined,'DELETE');E(null);V(v=>v+1)})}>Delete</button>}<button type="button" onClick={()=>{E(null);F('')}}>Cancel</button><button disabled={busy} className="primary">Save</button></footer></form></dialog>}
- </main></>
+function Shell({ session }: { session: Session }) {
+  const { user } = session,
+    location = useLocation(),
+    [kind, id] = location.pathname.slice(1).split("/");
+  const [popup, open] = useState(""),
+    [editing, edit] = useState<{ kind: string; data?: Entity }>(),
+    [collapsed, fold] = useState(localStorage.fold === "yes"),
+    [mobile, show] = useState(false),
+    [message, toast] = useState(""),
+    [theme, change] = useState(localStorage.theme || "dark");
+  const alerts = useData<Hits>("notifications");
+  const toggle = () =>
+    change(
+      getComputedStyle(document.body).colorScheme === "dark" ? "light" : "dark",
+    );
+  useEffect(() => {
+    localStorage.theme = theme;
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  useEffect(() => {
+    if (message) {
+      const t = setTimeout(() => toast(""), 2600);
+      return () => clearTimeout(t);
+    }
+  }, [message]);
+  useEffect(() => {
+    show(false);
+    open("");
+    window.scrollTo(0, 0);
+  }, [location]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") show(false);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (!editing) open((p) => (p === "Search" ? "" : "Search"));
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [editing]);
+  if (!Object.hasOwn(nav, kind)) return <Navigate to="/overview" replace />;
+  const can =
+    user.role !== "Viewer" && (kind !== "invoices" || user.role === "Admin");
+  const add = (kind: string, data?: Entity) => edit({ kind, data });
+  const action =
+    can && !id && (states[kind] || kind === "overview") ? (
+      <button
+        className="primary"
+        onClick={() => (kind === "overview" ? open("Quick create") : add(kind))}
+      >
+        <Plus />
+        {kind === "overview" ? "Create" : "New " + kind.slice(0, -1)}
+      </button>
+    ) : null;
+  const account = (
+    <button className="profile" title="Account" onClick={() => open("Account")}>
+      <Avatar name={user.name} />
+      <span>
+        {user.name}
+        <small>{user.id ? user.role : "Read only"}</small>
+      </span>
+      <ChevronsUpDown />
+    </button>
+  );
+  return (
+    <Desk.Provider value={{ ...session, edit: add, toast, theme, change }}>
+      <div className={(collapsed ? "fold " : "") + (mobile ? "mobile" : "")}>
+        {mobile && (
+          <button
+            aria-label="Dismiss navigation"
+            className="scrim"
+            onClick={() => show(false)}
+          />
+        )}
+        <aside>
+          {brand}
+          <nav>
+            {Object.entries(nav).map(([k, Icon], i) => (
+              <div key={k}>
+                {[0, 4, 7].includes(i) && (
+                  <h3>
+                    {i === 0 ? "Workspace" : i === 4 ? "Business" : "Account"}
+                  </h3>
+                )}
+                <NavLink title={cap(k)} to={"/" + k}>
+                  <Icon />
+                  <span>{cap(k)}</span>
+                </NavLink>
+              </div>
+            ))}
+          </nav>
+          <div className="bottom">
+            <button title="Switch theme" onClick={toggle}>
+              {theme === "light" ? <Moon /> : <Sun />}
+              <span>Switch theme</span>
+            </button>
+            {account}
+          </div>
+        </aside>
+        <main>
+          <header>
+            <button
+              title="Toggle navigation"
+              onClick={() => {
+                if (innerWidth <= 800) show(!mobile);
+                else {
+                  localStorage.fold = collapsed ? "no" : "yes";
+                  fold(!collapsed);
+                }
+              }}
+            >
+              <PanelLeft />
+            </button>
+            <span className="crumb">Workspace</span>
+            <ChevronRight className="crumb" />
+            <Link to={"/" + kind}>{cap(kind)}</Link>
+            {id && (
+              <>
+                <ChevronRight />#{id}
+              </>
+            )}
+            <div className="spacer" />
+            <button
+              className="search"
+              title="Search"
+              onClick={() => open("Search")}
+            >
+              <Search />
+              <span>Search…</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <button
+              className="bell"
+              title="Notifications"
+              onClick={() => open("Notifications")}
+            >
+              <Bell />
+              {Object.values(alerts.data ?? {}).some((x) => x.length > 0) && (
+                <i />
+              )}
+            </button>
+            {account}
+          </header>
+          <div className="content">
+            <div className="flex heading">
+              <div>
+                <h1>{id ? cap(kind.slice(0, -1)) + " details" : cap(kind)}</h1>
+                <small>
+                  {session.business.name} ·{" "}
+                  {user.id ? "USD" : "Fictional data · Read only"}
+                </small>
+              </div>
+              {action}
+            </div>
+            <Suspense fallback={<State />}>
+              {id ? (
+                <Details key={location.pathname} kind={kind} id={id} />
+              ) : kind === "overview" || kind === "analytics" ? (
+                <Dashboard analytics={kind === "analytics"} />
+              ) : kind === "settings" ? (
+                <Preferences />
+              ) : (
+                <Records key={location.pathname} kind={kind} />
+              )}
+            </Suspense>
+          </div>
+        </main>
+        {popup && (
+          <Modal title={popup} close={() => open("")}>
+            {popup === "Account" ? (
+              <>
+                <p>{user.email || "Read-only demonstration"}</p>
+                <Link className="row" to="/settings">
+                  <Settings />
+                  Settings
+                </Link>
+                <button
+                  className="row"
+                  onClick={async () => {
+                    await api("logout", {});
+                    window.location.replace("/");
+                  }}
+                >
+                  <LogOut />
+                  Sign out
+                </button>
+              </>
+            ) : popup === "Notifications" ? (
+              <>
+                {Object.entries(alerts.data ?? {}).flatMap(([k, items]) =>
+                  items.map((r) => (
+                    <Link
+                      key={k + r.id}
+                      className="row"
+                      to={"/" + k + "/" + r.id}
+                    >
+                      <span>
+                        {r.name}
+                        <small>
+                          {k === "invoices"
+                            ? "Overdue"
+                            : r.assigned
+                              ? "Assigned to you"
+                              : cap(k)}{" "}
+                          · {date(r.due)}
+                        </small>
+                      </span>
+                    </Link>
+                  )),
+                )}
+                {!Object.values(alerts.data ?? {}).some((a) => a.length) && (
+                  <State empty error={alerts.error} />
+                )}
+              </>
+            ) : (
+              <Palette
+                close={() => open("")}
+                create={popup === "Quick create"}
+                add={add}
+                toggle={toggle}
+              />
+            )}
+          </Modal>
+        )}
+        {editing && <Editor {...editing} close={() => edit(undefined)} />}
+        {message && <div role="status">{message}</div>}
+      </div>
+    </Desk.Provider>
+  );
 }
-createRoot(document.getElementById('root')!).render(<App/>)
+function App() {
+  const { data, error } = useData<Session | null>("me");
+  return data ? (
+    <Shell session={data} />
+  ) : data === null ? (
+    <Login />
+  ) : (
+    <State error={error} />
+  );
+}
+document.documentElement.dataset.theme = localStorage.theme || "dark";
+createRoot(document.getElementById("root")!).render(
+  <QueryClientProvider client={cache}>
+    <BrowserRouter>
+      <App />
+    </BrowserRouter>
+  </QueryClientProvider>,
+);

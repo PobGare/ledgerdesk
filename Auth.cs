@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication;
 public record Login(string Email, string Password, string Role = "Member", string Name = "");
 public record Profile(string Name, string? Current, string? Password);
+public record RoleChange(string Role);
 public static class Auth
 {
     public static int Id(this ClaimsPrincipal u) => int.Parse(u.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -24,7 +25,14 @@ public static class Auth
         }).RequireRateLimiting("login");
         app.MapPost("/api/demo", (HttpContext c) => Sign(c, new Account { Name = "Demo visitor", Role = "Viewer" }, true));
         api.MapPost("/logout", (HttpContext c) => c.SignOutAsync("desk"));
-        api.MapGet("/me", async (Desk db, ClaimsPrincipal u) => new { user = u.Id() == 0 ? new Account { Name = "Demo visitor", Role = "Viewer" } : await db.Accounts.SingleAsync(x => x.Id == u.Id()), business = await db.Businesses.SingleAsync() });
+        static async Task<IResult> Session(Desk db, ClaimsPrincipal u)
+        {
+            if (u.Identity?.IsAuthenticated != true) return Results.NoContent();
+            var user = u.Id() == 0 ? new Account { Name = "Demo visitor", Role = "Viewer" } : await db.Accounts.SingleAsync(x => x.Id == u.Id());
+            return Results.Ok(new { user, business = await db.Businesses.SingleAsync() });
+        }
+        api.MapGet("/me", Session);
+        app.MapGet("/api/session", Session);
         var admin = api.MapGroup("").RequireAuthorization(p => p.RequireRole("Admin"));
         admin.MapGet("/accounts", (Desk db) => db.Accounts.OrderBy(x => x.Name).ToListAsync());
         admin.MapPost("/accounts", async (Login input, Desk db, Changes changes) =>
@@ -32,6 +40,15 @@ public static class Auth
             if (!Changes.Email(input.Email) || input.Password is not { Length: >= 12 and <= 128 } || input.Role is not ("Member" or "Admin" or "Viewer") || input.Name?.Length > 80) throw new ValidationException("Check email, role and password (12–128 characters).");
             var a = User(input.Email.Trim(), input.Password, input.Role, input.Name ?? "");
             db.Add(a); await changes.Log("accounts", 0, "Registered " + a.Name);
+        });
+        admin.MapPut("/accounts/{id:int}", async (int id, RoleChange data, Desk db, ClaimsPrincipal u, Changes changes) =>
+        {
+            if (id == u.Id() || data.Role is not ("Member" or "Admin" or "Viewer"))
+                throw new ValidationException("Choose another team member and a valid role.");
+            var account = await db.Accounts.SingleOrDefaultAsync(x => x.Id == id) ?? throw new KeyNotFoundException();
+            account.Role = data.Role;
+            account.Stamp++;
+            await changes.Log("accounts", id, $"Changed {account.Name} to {data.Role}");
         });
         admin.MapPut("/business", async (Business input, Desk db, Changes changes) =>
         {
@@ -53,4 +70,5 @@ public static class Auth
         }).RequireAuthorization(p => p.RequireRole("Member", "Admin")).RequireRateLimiting("login");
     }
 }
+
 

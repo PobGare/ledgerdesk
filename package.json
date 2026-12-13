@@ -6,7 +6,9 @@
   "scripts": {
     "test": "node local.mjs --test",
     "build": "tsc && vite build --outDir wwwroot",
-    "start": "node local.mjs"
+    "start": "node local.mjs",
+    "test:browser": "node local.mjs --test --browser",
+    "test:migration": "node local.mjs --test --legacy"
   },
   "keywords": [],
   "author": "",

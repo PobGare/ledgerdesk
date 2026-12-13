@@ -6,7 +6,7 @@ public class Account
     public string Role { get; set; } = "Member";
     [JsonIgnore] public string Hash { get; set; } = "";
     public string Name { get; set; } = "";
-    public int Stamp { get; set; }
+    [JsonIgnore] public int Stamp { get; set; }
 }
 public class Business
 {

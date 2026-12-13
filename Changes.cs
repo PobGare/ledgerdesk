@@ -82,6 +82,7 @@ public class Changes(Desk db, IHttpContextAccessor context)
         var bill = (Invoice)await Load("invoices", id);
         Version(bill, data.Version);
         Check(data.Id != Guid.Empty && Money(data.Amount) && data.Amount > 0 && bill.Status == "Sent" && data.Amount <= bill.Total - bill.Paid, "Check payment amount and remaining balance.");
+        if (bill.Payments.Any(x => x.Id == data.Id)) throw new DbUpdateConcurrencyException();
         bill.Paid += data.Amount; bill.Payments.Add(new Payment { Id = data.Id, Amount = data.Amount });
         db.Entry(bill.Payments.Last()).State = EntityState.Added;
         await Log("invoices", id, $"Recorded ${data.Amount:F2} on {bill.Name}");
@@ -129,3 +130,4 @@ public static class WriteApi
         billing.MapPost("/void", (int id, int version, Changes changes) => changes.Void(id, version));
     }
 }
+

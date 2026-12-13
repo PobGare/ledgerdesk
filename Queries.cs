@@ -52,7 +52,39 @@ public static class Queries
             var row = await db.Rows(kind).SingleAsync(x => x.Id == id);
             var bills = db.Invoices.Where(x => x.Status == "Sent" && (kind == "clients" ? x.ClientId == id : x.ProjectId == id));
             var totals = kind is "clients" or "projects" ? await bills.GroupBy(x => 1).Select(g => new { total = g.Sum(i => i.Total), paid = g.Sum(i => i.Paid) }).SingleOrDefaultAsync() : null;
-            return new { record = (object)record, row, totals };
+            object details = record switch
+            {
+                Project p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.ClientId,
+                    p.Start,
+                    p.Due,
+                    p.Priority,
+                    p.Status,
+                    p.Created,
+                    p.Notes,
+                    p.Version,
+                    team = p.Team.Select(a => new { a.Id, a.Name })
+                },
+                Job j => new
+                {
+                    j.Id,
+                    j.Name,
+                    j.ProjectId,
+                    j.AssigneeId,
+                    j.Labels,
+                    j.Due,
+                    j.Priority,
+                    j.Status,
+                    j.Created,
+                    j.Notes,
+                    j.Version
+                },
+                _ => record
+            };
+            return new { record = details, row, totals };
         });
         api.MapGet("/options", async (Desk db) => new
         {
