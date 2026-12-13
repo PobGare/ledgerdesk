@@ -1,6 +1,6 @@
 # Ledgerdesk
 
-[**Open the live demo**](https://ledgerdesk-2ryk.onrender.com/) and choose **Explore demo**. No credentials are needed. The free Render instance can take 50 seconds or more to wake up after inactivity.
+[**Open the live demo**](https://ledgerdesk-workspace.onrender.com/) and choose **Explore demo**. No credentials are needed. The static frontend loads separately. Its same-origin /api paths route to the free Render service, which can take a minute to wake after inactivity. The demo button becomes available once the session check finishes.
 
 Ledgerdesk is a portfolio application for a fictional design studio. Follow a client from a project brief through assigned tasks, invoicing and recorded payments. The public demo works without registration and reads its own PostgreSQL schema. All examples use fictional data and USD.
 
