@@ -70,7 +70,13 @@ const brand = (
     <span>Ledgerdesk</span>
   </div>
 );
-function Login() {
+function Login({ pending }: { pending: boolean }) {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const id = setTimeout(() => setWaiting(true), 1500);
+    return () => clearTimeout(id);
+  }, [pending]);
   const login = useMutation({
     mutationFn: ([path, data]: [string, unknown]) => api(path, data),
     onSuccess: () => cache.invalidateQueries(),
@@ -102,15 +108,20 @@ function Login() {
             autoComplete="current-password"
           />
         </label>
+        {pending && waiting && (
+          <p role="status">
+            Starting the workspace. This can take about a minute.
+          </p>
+        )}
         {login.error && <p role="alert">{login.error.message}</p>}
-        <button className="primary" disabled={login.isPending}>
+        <button className="primary" disabled={pending || login.isPending}>
           Sign in <ArrowRight />
         </button>
         <hr />
         <button
           className="outline"
           type="button"
-          disabled={login.isPending}
+          disabled={pending || login.isPending}
           onClick={() => login.mutate(["demo", {}])}
         >
           Explore demo <ArrowRight />
@@ -484,10 +495,14 @@ function App() {
   const { data, error } = useData<Session | null>("me");
   return data ? (
     <Shell session={data} />
-  ) : data === null ? (
-    <Login />
+  ) : !error ? (
+    <Login pending={data === undefined} />
   ) : (
-    <State error={error} />
+    <div className="login">
+      <button className="primary" onClick={() => location.reload()}>
+        Workspace unavailable · Retry
+      </button>
+    </div>
   );
 }
 document.documentElement.dataset.theme = localStorage.theme || "dark";

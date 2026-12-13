@@ -16,11 +16,32 @@ export async function api<T>(
   body?: unknown,
   method = body ? "POST" : "GET",
 ): Promise<T> {
-  const r = await fetch("/api/" + (path === "me" ? "session" : path), {
-    method,
-    headers: { "X-Desk": "1", "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  const send = () =>
+    fetch("/api/" + (path === "me" ? "session" : path), {
+      method,
+      headers: { "X-Desk": "1", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  // A sleeping origin may send the provider's HTML instead of a session.
+  let r = await send();
+  for (
+    let attempt = 0;
+    path === "me" && [502, 503, 504].includes(r.status) && attempt < 12;
+    attempt++
+  ) {
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(6000, 1000 * 2 ** attempt)),
+    );
+    r = await send();
+  }
+  if (
+    method === "GET" &&
+    r.ok &&
+    r.status !== 204 &&
+    !r.headers.get("content-type")?.includes("json")
+  ) {
+    throw Error("The workspace is unavailable. Try again.");
+  }
   const data = await r.json().catch(() => null);
   if (r.status === 401 && path === "me") return null as T;
   if (r.status === 401 && path !== "login") {
