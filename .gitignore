@@ -9,3 +9,4 @@ wwwroot/
 *.jpg
 *.user
 *.key
+!docs/overview-*.png

@@ -52,14 +52,21 @@ export async function check(
       await p.getByLabel("Global search").fill("Orbit Studio");
       await wait("mark");
       await p.keyboard.press("Enter");
+      await p.waitForURL("**/clients/1");
+      await p.getByText("Client details", { exact: true }).waitFor();
       await wait(".metrics");
       await p.locator('nav a[href="/clients"]').click();
+      await p.waitForURL("**/clients");
+      await wait(".content > .table");
       await p.getByLabel("Next", { exact: true }).click();
       await p.getByText(/Page 2/).waitFor();
       await p.getByLabel("Filter records").fill("Orbit");
-      await wait("a.tr");
+      await p.locator("a.tr").filter({ hasText: "Orbit Studio" }).waitFor();
       await p.getByLabel("Filter by status").selectOption("Active");
       await p.getByTitle("Switch theme").click();
+      await p.waitForFunction(
+        () => document.documentElement.dataset.theme === "light",
+      );
       assert.equal(
         await p.evaluate(() => document.documentElement.dataset.theme),
         "light",
@@ -75,6 +82,7 @@ export async function check(
         "settings",
       ]) {
         await p.locator('nav a[href="/' + path + '"]').click();
+        await p.waitForURL("**/" + path);
         await wait(
           path === "analytics"
             ? ".chart"
@@ -120,8 +128,13 @@ export async function check(
         await p.locator('nav a[href="/tasks"]').click();
         await p.getByTitle("Board", { exact: true }).click();
         const card = p.locator(".card").filter({ hasText: "Browser " + name });
+        const saved = () =>
+          p.waitForResponse(
+            (r) => r.url().endsWith("/move") && r.status() === 200,
+          );
+        const moved = saved();
         await card.locator("select").selectOption("To Do");
-        await p.waitForTimeout(600);
+        await moved;
         await p.reload();
         await p
           .locator(".column")
@@ -139,11 +152,12 @@ export async function check(
         const a = await from.boundingBox(),
           b = await to.boundingBox();
         await p.mouse.move(a.x + 7, a.y + 7);
+        const dropped = saved();
         await p.mouse.down();
         await p.mouse.move(b.x + 20, b.y + 24, { steps: 20 });
         await p.waitForTimeout(200);
         await p.mouse.up();
-        await p.waitForTimeout(1000);
+        await dropped;
         await p.reload();
         await p
           .locator(".column")

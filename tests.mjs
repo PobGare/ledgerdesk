@@ -157,7 +157,7 @@ export default async function run(url, password) {
   console.log(
     n,
     "API checks passed, median warm overview ms",
-    samples.sort((a, b) => a - b)[6],
+    (samples.sort((a, b) => a - b)[5] + samples[6]) / 2,
   );
   if (process.argv.includes("--browser"))
     await (await import("./browser.mjs")).check(url, password);
