@@ -1,5 +1,7 @@
 # Ledgerdesk
 
+[**Open the live demo**](https://ledgerdesk-2ryk.onrender.com/) and choose **Explore demo**. No credentials are needed. The free Render instance can take 50 seconds or more to wake up after inactivity.
+
 Ledgerdesk is a portfolio application for a fictional design studio. Follow a client from a project brief through assigned tasks, invoicing and recorded payments. The public demo works without registration and reads its own PostgreSQL schema. All examples use fictional data and USD.
 
 ![Overview with revenue, payment status and project progress](docs/overview-1440.png)
@@ -88,7 +90,7 @@ For an external PostgreSQL instance, provide a private Npgsql connection string 
 2. Start the Release build with `DATABASE` pointing to the copy. Startup runs EF migrations for both schemas. The initial import reuses Accounts and Logs, preserves Entries, maps related IDs and creates one item per legacy invoice. Duplicate old invoice numbers must be resolved before import. Failed imports roll back.
 3. Verify counts, invoice balances and the ability to sign in. Old records lack payment history. Imported paid invoices use the migration time for payment, and issue dates use the earlier of migration day and due date. Historic trends reflect those assumptions. Restore the backup to downgrade.
 
-The [Dockerfile](Dockerfile) and [Render blueprint](render.yaml) build a single web service. Connect the repository to Render using the blueprint, keep the generated administrator password secret and use `/health` for readiness. With no DATABASE configured, [start.sh](start.sh) starts PostgreSQL on a private Unix socket. This free demo configuration can cold-start and loses changes when the container is replaced or restarted. External database persistence and durable ASP.NET key storage require separate configuration. No public deployment is linked here.
+The [Dockerfile](Dockerfile) and [Render blueprint](render.yaml) build a single web service. Connect the repository to Render using the blueprint, keep the generated administrator password secret and use `/health` for readiness. With no DATABASE configured, [start.sh](start.sh) starts PostgreSQL on a private Unix socket. This free demo configuration can cold-start and loses changes when the container is replaced or restarted. External database persistence and durable ASP.NET key storage require separate configuration.
 
 ## Verification
 
