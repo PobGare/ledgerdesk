@@ -95,7 +95,7 @@ export function Listing({
             ) : (
               <span>
                 {client
-                  ? r.count + " projects"
+                  ? r.count + (r.count === 1 ? " project" : " projects")
                   : invoice
                     ? money(r.total)
                     : r.priority}

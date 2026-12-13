@@ -48,7 +48,7 @@ export default function Preferences() {
             <span>
               {user.name}
               <small>
-                {user.email} · {user.role}
+                {user.email && user.email + " · "}{user.role}
               </small>
             </span>
           </div>

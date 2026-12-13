@@ -854,7 +854,7 @@ mark {
     padding: 16px;
   }
   .distribution {
-    gap: 8px;
+    gap: 8px 20px;
   }
   .strip a {
     padding: 14px;
@@ -998,6 +998,9 @@ mark {
   }
   .th {
     display: none;
+  }
+  .th + .tr {
+    border-top: 0;
   }
   .tr > .badge {
     grid-column: 2;
