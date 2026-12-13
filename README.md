@@ -92,7 +92,7 @@ The [Dockerfile](Dockerfile) and [Render blueprint](render.yaml) build a single 
 
 ## Verification
 
-Build both layers first. The test launcher starts a fresh PostgreSQL cluster on 55493 for the API and browser suite, or 55494 for migration checks. Run the API and browser suites sequentially.
+Build both layers first. The test launcher starts a fresh PostgreSQL cluster on an available loopback port. The API listens on 5208 during API and browser tests, or 5209 for migration checks. Run the API and browser suites sequentially.
 
 ```sh
 npm test

@@ -2,12 +2,23 @@ import EmbeddedPostgres from "embedded-postgres";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { spawn } from "node:child_process";
+import { gracefulExit } from "exit-hook";
+import { createServer } from "node:net";
 const test = process.argv.includes("--test");
 const legacy = test && process.argv.includes("--legacy");
 const dir = test
   ? ".test-db-" + randomBytes(6).toString("hex")
   : ".workspace-db";
-const port = legacy ? 55494 : test ? 55493 : 55492;
+async function availablePort() {
+  const server = createServer();
+  await new Promise((resolve, reject) =>
+    server.once("error", reject).listen(0, "127.0.0.1", resolve),
+  );
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+const port = test ? await availablePort() : 55492;
 const url = "http://127.0.0.1:" + (legacy ? 5209 : test ? 5208 : 5207);
 const key = dir + ".key";
 if (!fs.existsSync(key))
@@ -27,7 +38,9 @@ const pg = new EmbeddedPostgres({
   persistent: true,
   autoRehydrateSymlinks: true,
   authMethod: "scram-sha-256",
-  onLog: () => {},
+  onLog: (line) => {
+    if (/FATAL|PANIC/.test(line)) console.error(line);
+  },
 });
 if (!fs.existsSync(dir + "/PG_VERSION")) await pg.initialise();
 await pg.start();
@@ -49,6 +62,7 @@ const api = spawn("dotnet", ["bin/Release/net11.0/Ledgerdesk.dll"], {
   },
 });
 process.on("SIGINT", () => api.kill());
+let testFinished = false;
 api.on("exit", async () => {
   await pg.stop();
   if (test) {
@@ -59,6 +73,8 @@ api.on("exit", async () => {
     });
     fs.unlinkSync(key);
     fs.unlinkSync(adminKey);
+    // Browser transports can keep Node alive on Windows after all children close.
+    gracefulExit(testFinished ? Number(process.exitCode ?? 0) : 1);
   }
 });
 if (test) {
@@ -75,6 +91,7 @@ if (test) {
     console.error(e);
     process.exitCode = 1;
   } finally {
+    testFinished = true;
     api.kill();
   }
 }
