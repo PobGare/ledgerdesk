@@ -1,74 +1,44 @@
-using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Identity;
-using System.ComponentModel.DataAnnotations;
-
-public class Account {
-    public int Id {get;set;}
-    public required string Email {get;set;}
-    public required string Role {get;set;}
-    public string Hash {get;set;}="";
+global using Microsoft.EntityFrameworkCore;
+global using System.ComponentModel.DataAnnotations;
+global using System.Security.Claims;
+global using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore.Design;
+public class Factory : IDesignTimeDbContextFactory<Desk>
+{
+    public Desk CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<Desk>().UseNpgsql("Host=localhost").Options);
 }
-public record Login(string Email,string Password,string? Role);
-public class Entry {
-    public int Id {get;set;}
-    public required string Kind {get;set;}
-    public required string Name {get;set;}
-    public required string Status {get;set;}
-    public int? ParentId {get;set;}
-    public Entry? Parent {get;set;}
-    public decimal? Amount {get;set;}
-    public DateOnly? Due {get;set;}
-    public string? Email {get;set;}
-}
-public record Edit(string Name,string Status,int? ParentId,decimal? Amount,DateOnly? Due,string? Email);
-public class Audit {
-    public int Id {get;set;}
-    public required string Actor {get;set;}
-    public required string Action {get;set;}
-    public DateTime At {get;set;}=DateTime.UtcNow;
-}
-public class Desk(DbContextOptions<Desk> options):DbContext(options) {
-    public DbSet<Entry> Entries => Set<Entry>();
+public class Desk(DbContextOptions<Desk> options) : DbContext(options)
+{
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<Audit> Logs => Set<Audit>();
-    protected override void OnModelCreating(ModelBuilder m){
-        m.Entity<Account>().HasIndex(x=>x.Email).IsUnique();
-        m.Entity<Entry>().HasOne(x=>x.Parent).WithMany().HasForeignKey(x=>x.ParentId).OnDelete(DeleteBehavior.Restrict);
-        m.Entity<Entry>().Property(x=>x.Amount).HasPrecision(12,2);
-    }
-    public static readonly Dictionary<string,string[]> States=new(){
-        ["clients"]=["Active","Inactive"], ["projects"]=["In progress","Planned","Complete"],
-        ["tasks"]=["To do","Doing","Done"], ["invoices"]=["Unpaid","Paid","Void"]
-    };
-    public static bool ValidEmail(string? email)=> email is {Length:<=160} && new EmailAddressAttribute().IsValid(email);
-    public void AddUser(string email,string password,string role){
-        var a=new Account{Email=email,Role=role};
-        a.Hash=new PasswordHasher<Account>().HashPassword(a,password);
-        Accounts.Add(a);
-    }
-    public async Task<string?> Validate(string kind,Edit e){
-        if(string.IsNullOrWhiteSpace(e.Name)||e.Name.Length>90||!States[kind].Contains(e.Status)) return "Check the name and status.";
-        if(kind=="clients")return ValidEmail(e.Email)&&e.ParentId==null?null:"A valid client email is required.";
-        var target=kind=="tasks"?"projects":"clients";
-        if(e.ParentId==null||!await Entries.AnyAsync(x=>x.Id==e.ParentId&&x.Kind==target))return "Select a valid related record.";
-        if(kind=="invoices"&&(e.Amount is not (>0 and <=9999999999m)||decimal.Round(e.Amount.Value,2)!=e.Amount||e.Due==null))return "Enter a positive USD amount and due date.";
-        return null;
-    }
-    public async Task Seed(string password){
-        await Database.EnsureCreatedAsync();
-        if(await Accounts.AnyAsync())return;
-        AddUser("admin@example.test",password,"Admin");
-        string[] jobs=["Brand identity","Storefront redesign","Analytics portal","Mobile checkout","Customer research","Design system","Product launch","Member dashboard"];
-        int i=0;
-        foreach(var name in new[]{"Orbit Studio","Westline","Pine & Co","Archway","Keystone","Fieldwork","Modular","Ridge Labs"}){
-            var client=new Entry{Kind="clients",Name=name,Status="Active",Email=$"team{i}@example.test"};
-            var project=new Entry{Kind="projects",Name=jobs[i],Parent=client,Status=States["projects"][i%3]};
-            Entries.AddRange(client,project,new Entry{Kind="invoices",Name=$"INV-{1042+i}",Parent=client,Amount=1200+350*i,Due=DateOnly.FromDateTime(DateTime.UtcNow).AddDays(i*4-9),Status=i%3==1?"Unpaid":"Paid"});
-            foreach(var task in new[]{"Prepare scope","Review prototype","Deliver files"})
-                Entries.Add(new Entry{Kind="tasks",Name=task,Parent=project,Status=project.Status=="Complete"?"Done":task=="Prepare scope"?"Done":"To do"});
-            i++;
+    public DbSet<Client> Clients => Set<Client>();
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<Job> Tasks => Set<Job>();
+    public DbSet<Invoice> Invoices => Set<Invoice>();
+    public DbSet<Payment> Payments => Set<Payment>();
+    public DbSet<Business> Businesses => Set<Business>();
+    protected override void OnModelCreating(ModelBuilder m)
+    {
+        m.Entity<Account>().HasIndex(x => x.Email).IsUnique();
+        m.Entity<Invoice>().HasIndex(x => x.Name).IsUnique();
+        m.Entity<Invoice>().HasIndex(x => x.Issue);
+        m.Entity<Payment>().HasIndex(x => x.At);
+        m.Entity<Job>().HasIndex(x => new { x.Status, x.Position });
+        m.Entity<Audit>().HasIndex(x => new { x.Kind, x.RecordId });
+        m.Entity<Project>().HasMany(x => x.Team).WithMany();
+        m.Entity<Job>().HasMany(x => x.Labels).WithMany();
+        m.Entity<Label>().HasIndex(x => x.Name).IsUnique();
+        m.Entity<Payment>().ToTable(t => t.HasCheckConstraint("positive", "\"Amount\" > 0"));
+        m.Entity<Item>().ToTable(t => t.HasCheckConstraint("valid_line", "\"Quantity\" > 0 AND \"Price\" >= 0"));
+        foreach (var entity in m.Model.GetEntityTypes())
+        {
+            foreach (var f in entity.GetForeignKeys()) if (entity.ClrType != typeof(Item) && entity.ClrType != typeof(Dictionary<string, object>)) f.DeleteBehavior = DeleteBehavior.Restrict;
+            foreach (var p in entity.GetProperties().Where(x => x.ClrType == typeof(decimal))) { p.SetPrecision(18); p.SetScale(2); }
         }
-        Logs.Add(new Audit{Actor="System",Action="Created fictional demo workspace"});
-        await SaveChangesAsync();
+    }
+    public override Task<int> SaveChangesAsync(CancellationToken ct = default)
+    {
+        foreach (var e in ChangeTracker.Entries<Record>().Where(e => e.State == EntityState.Modified)) { e.Entity.Version++; e.Entity.Updated = DateTime.UtcNow; }
+        return base.SaveChangesAsync(ct);
     }
 }

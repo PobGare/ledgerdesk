@@ -3,24 +3,25 @@ import {randomBytes} from 'node:crypto'
 import fs from 'node:fs'
 import {spawn} from 'node:child_process'
 const test=process.argv.includes('--test')
-const dir=test?'.test-db-'+process.pid:'.preview-db'
-const port=test?55483:55482
-const url='http://127.0.0.1:'+(test?5198:5197)
+const dir=test?'.test-db-'+randomBytes(6).toString('hex'):'.workspace-db'
+const port=test?55493:55492
+const url='http://127.0.0.1:'+(test?5208:5207)
 const key=dir+'.key'
 if(!fs.existsSync(key))fs.writeFileSync(key,randomBytes(24).toString('hex'),{mode:0o600})
 const password=fs.readFileSync(key,'utf8')
 const adminKey=dir+'.admin.key'
 if(!fs.existsSync(adminKey))fs.writeFileSync(adminKey,randomBytes(18).toString('hex'),{mode:0o600})
 const admin=fs.readFileSync(adminKey,'utf8')
-const pg=new EmbeddedPostgres({databaseDir:dir,user:'postgres',password,port,initdbFlags:['--encoding=UTF8'],persistent:!test,autoRehydrateSymlinks:true,authMethod:'scram-sha-256',onLog:()=>{}})
+const pg=new EmbeddedPostgres({databaseDir:dir,user:'postgres',password,port,initdbFlags:['--encoding=UTF8'],persistent:true,autoRehydrateSymlinks:true,authMethod:'scram-sha-256',onLog:()=>{}})
 if(!fs.existsSync(dir+'/PG_VERSION'))await pg.initialise()
 await pg.start()
-const api=spawn('dotnet',['bin/Debug/net11.0/Ledgerdesk.dll'],{stdio:'inherit',env:{...process.env,ASPNETCORE_ENVIRONMENT:'Development',ASPNETCORE_URLS:url,ADMIN_PASSWORD:admin,DATABASE:'Host=127.0.0.1;Port='+port+';Database=postgres;Username=postgres;Password='+password,Logging__LogLevel__Default:'Warning'}})
+const api=spawn('dotnet',['bin/Release/net11.0/Ledgerdesk.dll'],{stdio:'inherit',env:{...process.env,ASPNETCORE_ENVIRONMENT:'Development',ASPNETCORE_URLS:url,ADMIN_PASSWORD:admin,DATABASE:'Host=127.0.0.1;Port='+port+';Database=postgres;Username=postgres;Password='+password,Logging__LogLevel__Default:'Warning',Logging__LogLevel__Microsoft__EntityFrameworkCore:'Critical'}})
 process.on('SIGINT',()=>api.kill())
-api.on('exit',async()=>{await pg.stop()})
+api.on('exit',async()=>{await pg.stop();if(test){await fs.promises.rm(dir,{recursive:true,maxRetries:12,retryDelay:250});fs.unlinkSync(key);fs.unlinkSync(adminKey)}})
 if(test){
  try{
  for(let i=0;i<240;i++){if(await fetch(url+'/health').catch(()=>null))break;await new Promise(r=>setTimeout(r,250))}
  await (await import('./tests.mjs')).default(url,admin)
  }catch(e){console.error(e);process.exitCode=1}finally{api.kill()}
 }
+
