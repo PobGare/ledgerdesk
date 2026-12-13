@@ -1,0 +1,11 @@
+bin/
+obj/
+node_modules/
+wwwroot/
+.*-db*
+.env*
+*.log
+*.png
+*.jpg
+*.user
+*.key

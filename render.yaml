@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: ledgerdesk
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ADMIN_PASSWORD
+        generateValue: true
