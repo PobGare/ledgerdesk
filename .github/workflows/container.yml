@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - run: docker build -t ledgerdesk:test .
@@ -38,7 +38,7 @@ jobs:
           export AUTH_DATABASE="Host=db;Database=postgres;Username=ledger_auth;Password=$auth"
           start() {
             docker run -d --name web --network desk -p 127.0.0.1:10000:10000 -e ASPNETCORE_ENVIRONMENT -e DATABASE -e AUTH_DATABASE -e KEY_ENCRYPTION -e PUBLIC_ORIGIN=http://localhost:10000 -e LOCAL_TEST=1 ledgerdesk:test
-            curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:10000/health
+            curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://localhost:10000/health
           }
           start
           url=http://localhost:10000/api
