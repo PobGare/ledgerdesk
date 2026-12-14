@@ -19,7 +19,14 @@ public sealed class Protection(Storage store, IConfiguration config, IHostEnviro
             (config["STAGING_EMAILS"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Contains(email.Trim(), StringComparer.OrdinalIgnoreCase);
     }
-    public object Settings(bool mail) => new { mail, hours = Hours, siteKey = Skip ? null : config["TURNSTILE_SITE"], enabled = Skip || (Ready && !string.IsNullOrEmpty(config["TURNSTILE_SITE"])) };
+    public object Settings(bool mail)
+    {
+        bool open = EnrollmentAllowed(null);
+        bool staging = !string.IsNullOrWhiteSpace(config["STAGING_EMAILS"]);
+        bool ready = Skip || (Ready && !string.IsNullOrEmpty(config["TURNSTILE_SITE"]));
+        return new { mail, hours = Hours, siteKey = Skip ? null : config["TURNSTILE_SITE"],
+            enabled = ready && (open || staging), trials = ready && open };
+    }
     bool Ready => !string.IsNullOrWhiteSpace(config["TURNSTILE_SECRET"]) && !string.IsNullOrWhiteSpace(config["TURNSTILE_HOST"]);
 
     public async Task<string> Attempt(string kind, string value, int max, int seconds)

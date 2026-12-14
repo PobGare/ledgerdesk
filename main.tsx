@@ -225,6 +225,7 @@ function Login({ pending }: { pending: boolean }) {
     siteKey: string;
     hours: number;
     enabled: boolean;
+    trials: boolean;
     mail: boolean;
   }>("config", !pending);
   const login = useMutation({
@@ -379,7 +380,7 @@ function Login({ pending }: { pending: boolean }) {
             <button
               className="outline"
               type="button"
-              disabled={busy || !config?.enabled}
+              disabled={busy || !config?.trials}
               onClick={() =>
                 config?.siteKey ? change("trial") : login.mutate(["trial", {}])
               }

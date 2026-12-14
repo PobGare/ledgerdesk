@@ -34,4 +34,12 @@ Warm overview medians were 97.85 and 98.49 ms during simultaneous verification j
 
 Earlier runs caught missing seeded payment IDs, a migration SQL delimiter error, a Windows cleanup lock and browser navigation timing issues. The corrected suites passed. The frontend and backend builds must run sequentially because Vite replaces assets used during .NET packaging.
 
-The existing public site returned HTTP 200 and its unauthenticated session rewrite returned 204. No V2 rollout occurred. Follow the [deployment gates](deployment.md) before enabling registration.
+## Controlled Render rollout on 14 December 2026
+
+The results above describe the pre-deployment baseline. Revision 381bf35 subsequently passed [Docker CI](https://github.com/PobGare/ledgerdesk/actions/runs/49350548073) on GitHub Actions, including a PostgreSQL migration and cookie reuse across container replacement. Both Render services were deployed at their existing URLs. Controlled testing used temporary allowlisted addresses on the existing site. No separate staging service was created.
+
+* Fresh Neon migration completed after explicitly selecting the schema on each EF connection. Both restricted roles connected. Each schema had 14 tables with row security. The old test database was intentionally excluded. No live Neon backup restore was performed.
+* Two real Turnstile challenges and private registrations succeeded. A client and login survived a backend restart. Password sign-in succeeded. Each owner received Record not found for the other's client. The showcase displayed its own record. Guest writes returned 403.
+* Logout cleared the visible private data. The first workspace's monthly CSV contained six rows, one client and zero financial activity.
+* After removing STAGING_EMAILS and redeploying, registration and trial requests returned 409. Unauthenticated session returned 204. Cross-origin demo creation returned 403. The guest cookie used the __Host- prefix, Secure, HttpOnly, SameSite=Strict and Path=/. API responses included no-store.
+* Three guest requests from one network including two distinct forwarded test addresses incremented one peer counter. TRUSTED_PROXY remains unset. Independent visitor attribution across networks remains unverified. Keep public enrollment closed while evaluating shared limits. Email delivery remains disabled.
