@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   cache,
+  switchSession,
   api,
   useData,
   State,
@@ -70,63 +71,346 @@ const brand = (
     <span>Ledgerdesk</span>
   </div>
 );
-function Login({ pending }: { pending: boolean }) {
-  const [waiting, setWaiting] = useState(false);
+type Widget = {
+  render: (target: HTMLElement, options: Record<string, unknown>) => string;
+  remove: (id: string) => void;
+};
+function SecurityCheck({ site, action }: { site: string; action: string }) {
+  const [failed, fail] = useState(false);
   useEffect(() => {
-    if (!pending) return;
-    const id = setTimeout(() => setWaiting(true), 1500);
-    return () => clearTimeout(id);
-  }, [pending]);
-  const login = useMutation({
-    mutationFn: ([path, data]: [string, unknown]) => api(path, data),
-    onSuccess: () => cache.invalidateQueries(),
+    const target = document.getElementById("challenge")!;
+    const script = document.createElement("script");
+    let id: string | undefined,
+      disposed = false;
+    const widget = () => (window as Window & { turnstile?: Widget }).turnstile;
+    function render() {
+      if (!disposed)
+        id = widget()?.render(target, {
+          sitekey: site,
+          action,
+          size: "flexible",
+          "error-callback": () => fail(true),
+        });
+    }
+    if (widget()) render();
+    else {
+      script.src =
+        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.onload = render;
+      script.onerror = () => fail(true);
+      document.head.append(script);
+    }
+    return () => {
+      disposed = true;
+      if (id) widget()?.remove(id);
+      script.remove();
+    };
+  }, [site, action]);
+  return (
+    <div id="challenge">
+      {failed && (
+        <p role="alert">Security check unavailable. Reload to try again.</p>
+      )}
+    </div>
+  );
+}
+const mailLink = new URLSearchParams(location.hash.slice(1));
+if (mailLink.has("token")) history.replaceState(null, "", location.pathname);
+function EmailAction({ recover = false }: { recover?: boolean }) {
+  const purpose = mailLink.get("purpose");
+  const send = useMutation({
+    mutationFn: (data: Record<string, FormDataEntryValue>) =>
+      api(recover ? "recover" : "redeem", {
+        ...Object.fromEntries(mailLink),
+        ...data,
+      }),
   });
   return (
     <div className="login">
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          send.mutate(Object.fromEntries(new FormData(e.currentTarget)));
+        }}
+      >
+        {brand}
+        <h1>
+          {recover
+            ? "Forgot password?"
+            : purpose === "invite"
+              ? "Accept invitation"
+              : purpose === "verify"
+                ? "Verify email"
+                : "Reset password"}
+        </h1>
+        {send.isSuccess ? (
+          <p>
+            {recover
+              ? "If the address is verified, check your inbox for a reset link."
+              : "Confirmed. You can return to Ledgerdesk."}
+          </p>
+        ) : (
+          <>
+            {recover ? (
+              <label>
+                Verified email
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                />
+              </label>
+            ) : (
+              <>
+                <small>
+                  {mailLink.get("email")} · Only continue if you requested this
+                  message.
+                </small>
+                {purpose === "verify" ? (
+                  <label>
+                    Current password
+                    <input
+                      type="password"
+                      name="password"
+                      autoComplete="current-password"
+                      required
+                    />
+                  </label>
+                ) : (
+                  <>
+                    <label>
+                      New password
+                      <input
+                        name="password"
+                        type="password"
+                        minLength={12}
+                        maxLength={128}
+                        required
+                        autoComplete="new-password"
+                      />
+                    </label>
+                    <label>
+                      Confirm password
+                      <input
+                        name="confirm"
+                        type="password"
+                        minLength={12}
+                        maxLength={128}
+                        required
+                        autoComplete="new-password"
+                      />
+                    </label>
+                  </>
+                )}
+              </>
+            )}
+            {send.error && <p role="alert">{send.error.message}</p>}
+            <button className="primary" disabled={send.isPending}>
+              {recover ? "Request reset link" : "Confirm"}
+            </button>
+          </>
+        )}
+        <a href="/">Return to Ledgerdesk</a>
+      </form>
+    </div>
+  );
+}
+function Login({ pending }: { pending: boolean }) {
+  const [mode, set] = useState(
+    location.search.includes("register") ? "register" : "login",
+  );
+  const [waiting, wait] = useState(false);
+  const { data: config, error } = useData<{
+    siteKey: string;
+    hours: number;
+    enabled: boolean;
+    mail: boolean;
+  }>("config", !pending);
+  const login = useMutation({
+    mutationFn: ([path, data]: [string, unknown]) => api(path, data),
+    onSuccess: () => switchSession("/overview"),
+  });
+  const busy = pending || login.isPending,
+    register = mode === "register",
+    trial = mode === "trial";
+  useEffect(() => {
+    if (!busy) {
+      wait(false);
+      return;
+    }
+    const id = setTimeout(() => wait(true), 1500);
+    return () => clearTimeout(id);
+  }, [busy]);
+  function change(next: string) {
+    login.reset();
+    set(next);
+  }
+  return (
+    <div className="login">
+      <form
+        key={mode}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (busy) return;
+          const data = Object.fromEntries(new FormData(e.currentTarget));
           login.mutate([
-            "login",
-            Object.fromEntries(new FormData(e.currentTarget)),
+            mode,
+            { ...data, token: data["cf-turnstile-response"] },
           ]);
         }}
       >
         {brand}
-        <h1>Welcome back</h1>
-        <small>Sign in to your workspace</small>
-        <label>
-          Email
-          <input name="email" type="email" required autoComplete="username" />
-        </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
+        <h1>
+          {register
+            ? "Create an account"
+            : trial
+              ? "Create demo account"
+              : "Welcome back"}
+        </h1>
+        <small>
+          {register
+            ? config?.mail
+              ? "Start with an empty workspace. Verify your email in Settings to enable recovery. Use fictional data only."
+              : "Start with a private, empty workspace. Use fictional data only. Email is unverified and recovery is unavailable until verification is configured."
+            : trial
+              ? "Edit fictional records in a private workspace. All data deletes automatically after " +
+                config?.hours +
+                " hours."
+              : "Sign in to your workspace"}
+        </small>
+        {register && (
+          <>
+            <label>
+              Full name
+              <input
+                name="name"
+                required
+                maxLength={80}
+                autoComplete="name"
+                autoFocus
+              />
+            </label>
+            <label>
+              Business name
+              <input
+                name="business"
+                required
+                maxLength={100}
+                autoComplete="organization"
+              />
+            </label>
+          </>
+        )}
+        {!trial && (
+          <>
+            <label>
+              Email
+              <input
+                name="email"
+                type="email"
+                required
+                maxLength={160}
+                autoComplete="username"
+              />
+            </label>
+            <label>
+              {register ? "Password · 12–128 characters" : "Password"}
+              <input
+                name="password"
+                type="password"
+                minLength={register ? 12 : 1}
+                maxLength={128}
+                required
+                autoComplete={register ? "new-password" : "current-password"}
+              />
+            </label>
+            {register && (
+              <label>
+                Confirm password
+                <input
+                  name="confirm"
+                  type="password"
+                  minLength={12}
+                  maxLength={128}
+                  required
+                  autoComplete="new-password"
+                />
+              </label>
+            )}
+          </>
+        )}
+        {mode !== "login" && config?.siteKey && (
+          <SecurityCheck
+            key={login.submittedAt}
+            site={config.siteKey}
+            action={mode}
           />
-        </label>
-        {pending && waiting && (
+        )}
+        {waiting && (
           <p role="status">
             Starting the workspace. This can take about a minute.
           </p>
         )}
         {login.error && <p role="alert">{login.error.message}</p>}
-        <button className="primary" disabled={pending || login.isPending}>
-          Sign in <ArrowRight />
-        </button>
-        <hr />
         <button
-          className="outline"
-          type="button"
-          disabled={pending || login.isPending}
-          onClick={() => login.mutate(["demo", {}])}
+          className="primary"
+          disabled={busy || (mode !== "login" && !config?.enabled)}
         >
-          Explore demo <ArrowRight />
+          {register ? "Create account" : trial ? "Start demo" : "Sign in"}{" "}
+          <ArrowRight />
         </button>
-        <small>Read-only access · Fictional business data</small>
+        {mode === "login" && config?.mail && (
+          <a className="text" href="/?recover">
+            Forgot password?
+          </a>
+        )}
+        {mode === "login" ? (
+          <>
+            <button
+              type="button"
+              className="text"
+              disabled={busy || !config?.enabled}
+              onClick={() => change("register")}
+            >
+              Create an account
+            </button>
+            <hr />
+            <button
+              className="outline"
+              type="button"
+              disabled={busy || !config?.enabled}
+              onClick={() =>
+                config?.siteKey ? change("trial") : login.mutate(["trial", {}])
+              }
+            >
+              Create demo account <ArrowRight />
+            </button>
+            <small>
+              Editable · Automatically deleted after {config?.hours ?? 24} hours
+            </small>
+            <button
+              className="outline"
+              type="button"
+              disabled={busy}
+              onClick={() => login.mutate(["demo", {}])}
+            >
+              Explore demo <ArrowRight />
+            </button>
+            <small>Read-only access · Fictional business data</small>
+          </>
+        ) : (
+          <button type="button" disabled={busy} onClick={() => change("login")}>
+            Back to sign in
+          </button>
+        )}
+        {config && !config.enabled && (
+          <p role="alert">
+            New accounts are temporarily unavailable. You can still sign in or
+            explore the read-only demo.
+          </p>
+        )}
+        {error && <State error={error} />}
       </form>
     </div>
   );
@@ -159,7 +443,8 @@ function Palette({
     .filter(
       (k) =>
         data?.user.role !== "Viewer" &&
-        (k !== "invoices" || data?.user.role === "Admin"),
+        (k !== "invoices" ||
+          ["Owner", "Admin"].includes(data?.user.role || "")),
     )
     .map((k) => ({
       group: "Create",
@@ -270,6 +555,14 @@ function Shell({ session }: { session: Session }) {
     [mobile, show] = useState(false),
     [message, toast] = useState(""),
     [theme, change] = useState(localStorage.theme || "dark");
+  useEffect(() => {
+    if (!session.workspace.expires) return;
+    const timer = setTimeout(
+      () => switchSession("/", false),
+      Math.max(0, Date.parse(session.workspace.expires) - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [session.workspace.expires]);
   const alerts = useData<Hits>("notifications");
   const toggle = () =>
     change(
@@ -303,7 +596,8 @@ function Shell({ session }: { session: Session }) {
   }, [editing]);
   if (!Object.hasOwn(nav, kind)) return <Navigate to="/overview" replace />;
   const can =
-    user.role !== "Viewer" && (kind !== "invoices" || user.role === "Admin");
+    user.role !== "Viewer" &&
+    (kind !== "invoices" || ["Owner", "Admin"].includes(user.role));
   const add = (kind: string, data?: Entity) => edit({ kind, data });
   const action =
     can && !id && (states[kind] || kind === "overview") ? (
@@ -374,7 +668,7 @@ function Shell({ session }: { session: Session }) {
             >
               <PanelLeft />
             </button>
-            <span className="crumb">Workspace</span>
+            <span className="crumb">{session.workspace.name}</span>
             <ChevronRight className="crumb" />
             <Link to={"/" + kind}>{cap(kind)}</Link>
             {id && (
@@ -405,6 +699,17 @@ function Shell({ session }: { session: Session }) {
             {account}
           </header>
           <div className="content">
+            {session.workspace.expires && (
+              <section className="notice">
+                <span>
+                  Temporary demo · Data deletes automatically on{" "}
+                  {new Date(session.workspace.expires).toLocaleString()}.
+                </span>
+                <button onClick={() => open("Create an account")}>
+                  Create an account <ArrowRight />
+                </button>
+              </section>
+            )}
             <div className="flex heading">
               <div>
                 <h1>{id ? cap(kind.slice(0, -1)) + " details" : cap(kind)}</h1>
@@ -430,9 +735,34 @@ function Shell({ session }: { session: Session }) {
         </main>
         {popup && (
           <Modal title={popup} close={() => open("")}>
-            {popup === "Account" ? (
+            {popup === "Create an account" ? (
               <>
-                <p>{user.email || "Read-only demonstration"}</p>
+                <p>
+                  Signing out ends access to this demo. Your permanent workspace
+                  starts empty.
+                </p>
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    try {
+                      await api("logout", {});
+                      switchSession("/?register");
+                    } catch {
+                      toast("Could not sign out. Please retry.");
+                    }
+                  }}
+                >
+                  Sign out and register
+                </button>
+              </>
+            ) : popup === "Account" ? (
+              <>
+                <p>
+                  {user.email ||
+                    (user.id
+                      ? "Temporary workspace"
+                      : "Read-only demonstration")}
+                </p>
                 <Link className="row" to="/settings">
                   <Settings />
                   Settings
@@ -440,8 +770,12 @@ function Shell({ session }: { session: Session }) {
                 <button
                   className="row"
                   onClick={async () => {
-                    await api("logout", {});
-                    window.location.replace("/");
+                    try {
+                      await api("logout", {});
+                      switchSession();
+                    } catch {
+                      toast("Could not sign out. Please retry.");
+                    }
                   }}
                 >
                   <LogOut />
@@ -494,7 +828,7 @@ function Shell({ session }: { session: Session }) {
 function App() {
   const { data, error } = useData<Session | null>("me");
   return data ? (
-    <Shell session={data} />
+    <Shell key={data.session} session={data} />
   ) : !error ? (
     <Login pending={data === undefined} />
   ) : (
@@ -509,7 +843,13 @@ document.documentElement.dataset.theme = localStorage.theme || "dark";
 createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={cache}>
     <BrowserRouter>
-      <App />
+      {mailLink.has("token") ? (
+        <EmailAction />
+      ) : location.search === "?recover" ? (
+        <EmailAction recover />
+      ) : (
+        <App />
+      )}
     </BrowserRouter>
   </QueryClientProvider>,
 );

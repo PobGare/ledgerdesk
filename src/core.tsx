@@ -11,16 +11,50 @@ import { X, ArrowUpRight, ChevronLeft, ChevronRight } from "lucide-react";
 export const cache = new QueryClient({
   defaultOptions: { queries: { staleTime: 30000, retry: false } },
 });
+let sid = "";
+let leaving = false;
+const channel =
+  typeof BroadcastChannel !== "undefined"
+    ? new BroadcastChannel("ledgerdesk-session")
+    : null;
+export function switchSession(path = "/", announce = true) {
+  if (leaving) return;
+  leaving = true;
+  document.documentElement.style.visibility = "hidden";
+  void cache.cancelQueries();
+  cache.clear();
+  if (announce) channel?.postMessage("changed");
+  location.replace(path);
+}
+if (channel) channel.onmessage = () => switchSession("/", false);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) switchSession("/", false);
+});
+window.addEventListener("pagehide", () => {
+  document.documentElement.style.visibility = "hidden";
+});
+export const queryKey = (path: string) =>
+  path === "me" ? ["session"] : [sid, path];
 export async function api<T>(
   path: string,
   body?: unknown,
   method = body ? "POST" : "GET",
+  signal?: AbortSignal,
 ): Promise<T> {
   const send = () =>
     fetch("/api/" + (path === "me" ? "session" : path), {
       method,
-      headers: { "X-Desk": "1", "Content-Type": "application/json" },
+      signal,
+      cache: "no-store",
+      credentials: "same-origin",
+      headers: {
+        ...(sid ? { "X-Session": sid } : {}),
+        "X-Desk": "1",
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(body),
+    }).catch(() => {
+      throw Error("The workspace is unavailable. Please retry.");
     });
   // A sleeping origin may send the provider's HTML instead of a session.
   let r = await send();
@@ -43,30 +77,48 @@ export async function api<T>(
     throw Error("The workspace is unavailable. Try again.");
   }
   const data = await r.json().catch(() => null);
-  if (r.status === 401 && path === "me") return null as T;
+  if (signal?.aborted || leaving)
+    throw new DOMException("Session closed", "AbortError");
+  if (path === "me" && r.ok) {
+    if (sid && sid !== data?.session) {
+      switchSession("/", false);
+      throw Error("Session ended.");
+    }
+    sid = data?.session ?? "";
+  }
   if (r.status === 401 && path !== "login") {
-    cache.clear();
-    location.replace("/");
+    switchSession("/", false);
   }
   if (!r.ok)
     throw Error(
       r.status === 401
         ? "Check your email and password."
         : r.status === 429
-          ? "Please try again in a minute."
+          ? "Too many requests. Retry in " +
+            (r.headers.get("Retry-After") || 60) +
+            " seconds."
           : data?.detail || "Request failed. Check the fields and retry.",
     );
   return data;
 }
 export function useData<T>(path: string, enabled = true) {
-  return useQuery({ queryKey: [path], queryFn: () => api<T>(path), enabled });
+  return useQuery({
+    queryKey: queryKey(path),
+    queryFn: ({ signal }) => api<T>(path, undefined, "GET", signal),
+    enabled,
+  });
 }
 export function useSave(done?: (result: { id?: number }) => void) {
   const { toast } = useDesk();
   return useMutation({
     mutationFn: ([path, data, method]: [string, unknown, string?]) =>
       api<{ id?: number }>(path, data, method),
-    onSuccess: async (result) => {
+    onSuccess: async (result, [path]) => {
+      if (path === "profile") {
+        switchSession("/settings");
+        return;
+      }
+      if (leaving) return;
       await cache.invalidateQueries();
       done?.(result ?? {});
       toast("Changes saved");
@@ -84,9 +136,23 @@ export function useDelay(q: string) {
   }, [q]);
   return value;
 }
-export type Person = { id: number; name: string; email: string; role: string };
+export type Person = {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  active: boolean;
+  login: boolean;
+  verified: boolean;
+  pending: boolean;
+};
 export type Business = { name: string; address: string; email: string };
-export type Session = { user: Person; business: Business };
+export type Session = {
+  user: Person;
+  business: Business;
+  session: string;
+  workspace: { id: string; kind: string; name: string; expires: string | null };
+};
 export type Line = { description: string; quantity: number; price: number };
 export type Row = {
   id: number;

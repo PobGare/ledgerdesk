@@ -31,7 +31,7 @@ export default function Details({ kind, id }: { kind: string; id: string }) {
   const invoice = kind === "invoices",
     client = kind === "clients",
     project = kind === "projects",
-    admin = user.role === "Admin",
+    admin = ["Admin", "Owner"].includes(user.role),
     draft = row.status === "Draft",
     open = invoice && !draft && !["Void", "Paid"].includes(row.status);
   const balance = row.status === "Void" ? 0 : r.total - r.paid;

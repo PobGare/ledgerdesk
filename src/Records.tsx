@@ -121,7 +121,7 @@ export default function Records({ kind }: { kind: string }) {
     query = useDelay(q);
   function change(key: string, v: string) {
     params.set(key, v);
-    params.set("q", q);
+    params.delete("q");
     update(params, { replace: true });
   }
   const filter =

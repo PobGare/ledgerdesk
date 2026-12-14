@@ -18,6 +18,7 @@ import {
   type Row,
   type Page,
   cache,
+  queryKey,
   states,
   api,
   date,
@@ -151,18 +152,22 @@ export default function Board({ rows, path }: { rows: Row[]; path: string }) {
         "PUT",
       ),
     onMutate: async ({ r, status, before }) => {
-      await cache.cancelQueries({ queryKey: [path] });
+      await cache.cancelQueries({ queryKey: queryKey(path) });
       const items = rows.filter((x) => x.id !== r.id);
       items.splice(
         before ? items.findIndex((x) => x.id === before) : items.length,
         0,
         { ...r, status },
       );
-      cache.setQueryData<Page<Row>>([path], { items, count: items.length });
+      cache.setQueryData<Page<Row>>(queryKey(path), {
+        items,
+        count: items.length,
+      });
       return rows;
     },
     onError: (_, __, old) => {
-      if (old) cache.setQueryData([path], { items: old, count: old.length });
+      if (old)
+        cache.setQueryData(queryKey(path), { items: old, count: old.length });
     },
     onSettled: () => cache.invalidateQueries(),
   });

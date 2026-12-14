@@ -34,6 +34,7 @@ import {
   Progress,
   Badge,
   useData,
+  useDesk,
   Avatar,
 } from "./core";
 type Metric = { name: string; value: number };
@@ -45,6 +46,8 @@ type Trend = {
   completed: number;
 };
 type Report = {
+  hasClients: boolean;
+  hasTasks: boolean;
   trend: Trend[];
   distribution: Metric[];
   byClient: Metric[];
@@ -181,6 +184,7 @@ function TrendChart({ data, work = false }: { data: Trend[]; work?: boolean }) {
   );
 }
 export default function Dashboard({ analytics }: { analytics: boolean }) {
+  const { user, edit, workspace } = useDesk();
   const [months, set] = useState("6"),
     { data: d, error } = useData<Report>("overview?months=" + months);
   if (!d) return <State error={error} />;
@@ -197,6 +201,55 @@ export default function Dashboard({ analytics }: { analytics: boolean }) {
   ] as const;
   return (
     <>
+      {!analytics &&
+        workspace.kind === "Permanent" &&
+        user.role !== "Viewer" &&
+        (!d.hasClients ||
+          !d.progress.length ||
+          !d.hasTasks ||
+          (!d.recent.length && user.role !== "Member")) && (
+          <article className="first">
+            <h2>Set up your workspace</h2>
+            <p>
+              Start with a client. Link projects and invoices to that client,
+              then add tasks to a project.
+            </p>
+            <div className="toolbar">
+              {!d.hasClients && (
+                <button className="primary" onClick={() => edit("clients")}>
+                  Add your first client
+                </button>
+              )}
+              {!d.progress.length && (
+                <button
+                  className="outline"
+                  disabled={!d.hasClients}
+                  onClick={() => edit("projects")}
+                >
+                  Create your first project
+                </button>
+              )}
+              {!d.hasTasks && (
+                <button
+                  className="outline"
+                  disabled={!d.progress.length}
+                  onClick={() => edit("tasks")}
+                >
+                  Organize your first task
+                </button>
+              )}
+              {!d.recent.length && user.role !== "Member" && (
+                <button
+                  className="outline"
+                  disabled={!d.hasClients}
+                  onClick={() => edit("invoices")}
+                >
+                  Create your first invoice
+                </button>
+              )}
+            </div>
+          </article>
+        )}
       <div className="toolbar">
         <h2>{analytics ? "Financial performance" : "Financial overview"}</h2>
         <div className="spacer" />
