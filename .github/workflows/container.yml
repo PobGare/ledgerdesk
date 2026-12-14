@@ -1,0 +1,49 @@
+name: Verify Ledgerdesk container
+on:
+  push:
+    branches: [codex/ledgerdesk-v2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t ledgerdesk:test .
+      - name: Test image with disposable external PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker network create desk
+          export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+          app=$(openssl rand -hex 24)
+          auth=$(openssl rand -hex 24)
+          export KEY_ENCRYPTION=$(openssl rand -base64 32)
+          for value in "$POSTGRES_PASSWORD" "$app" "$auth" "$KEY_ENCRYPTION"; do echo "::add-mask::$value"; done
+          docker run -d --name db --network desk -e POSTGRES_PASSWORD postgres:17
+          for i in {1..40}; do docker exec db pg_isready -h localhost -U postgres && break; sleep 1; done
+          docker exec -i db psql -U postgres -v ON_ERROR_STOP=1 <<SQL
+          CREATE ROLE ledger_app LOGIN PASSWORD '$app';
+          CREATE ROLE ledger_auth LOGIN PASSWORD '$auth';
+          SQL
+          export ASPNETCORE_ENVIRONMENT=Development
+          export MIGRATION_DATABASE="Host=db;Database=postgres;Username=postgres;Password=$POSTGRES_PASSWORD"
+          docker run --rm --network desk -e ASPNETCORE_ENVIRONMENT -e MIGRATION_DATABASE --entrypoint dotnet ledgerdesk:test Ledgerdesk.dll --migrate
+          export DATABASE="Host=db;Database=postgres;Username=ledger_app;Password=$app"
+          export AUTH_DATABASE="Host=db;Database=postgres;Username=ledger_auth;Password=$auth"
+          start() {
+            docker run -d --name web --network desk -p 127.0.0.1:10000:10000 -e ASPNETCORE_ENVIRONMENT -e DATABASE -e AUTH_DATABASE -e KEY_ENCRYPTION -e PUBLIC_ORIGIN=http://localhost:10000 -e LOCAL_TEST=1 ledgerdesk:test
+            curl -fsS --retry 15 --retry-connrefused --retry-delay 2 http://localhost:10000/health
+          }
+          start
+          url=http://localhost:10000/api
+          curl -fsS -c cookie -H 'X-Desk: 1' --json '{"name":"Test Owner","business":"Container test","email":"ci@example.test","password":"CI-only-passphrase","confirm":"CI-only-passphrase"}' "$url/register"
+          curl -fsS -b cookie "$url/me" | jq -er .workspace.id > before
+          docker rm -f web
+          start
+          curl -fsS -b cookie "$url/me" | jq -er .workspace.id | diff before -
