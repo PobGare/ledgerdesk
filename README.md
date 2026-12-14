@@ -1,14 +1,29 @@
-# Ledgerdesk
+# Ledgerdesk V2
 
-[**Open the live demo**](https://ledgerdesk-workspace.onrender.com/) and choose **Explore demo**. No credentials are needed. The static frontend loads separately. Its same-origin /api paths route to the free Render service, which can take a minute to wake after inactivity. The demo button becomes available once the session check finishes.
+Ledgerdesk is a multi-tenant portfolio app for clients, projects, tasks and invoicing. Use fictional data. Do not store sensitive business or payment information until an independent review.
 
-Ledgerdesk is a portfolio application for a fictional design studio. Follow a client from a project brief through assigned tasks, invoicing and recorded payments. The public demo works without registration and reads its own PostgreSQL schema. All examples use fictional data and USD.
+[Existing public site](https://ledgerdesk-workspace.onrender.com/) · [Architecture](docs/multi-tenant-architecture.md) · [Migration and hosting](docs/deployment.md) · [Configuration example](configuration.example)
 
-![Overview with revenue, payment status and project progress](docs/overview-1440.png)
+The URL points to the existing installation. V2 requires an offline migration and service configuration before rollout.
 
-## Try it locally
+![Overview with receipts, invoice status and project progress](docs/overview-1440.png)
 
-Use Node.js 24, npm and the .NET 11 SDK. Run these commands from the repository root.
+## Access
+
+| Choice | What happens |
+| --- | --- |
+| Explore demo | Read the original fictional business in the protected showcase schema. |
+| Create demo account | Get a private editable copy without a password. It expires after 24 hours by default. Signing out loses access. |
+| Create an account | Supply your name, business, email and matching password of 12–128 characters. Start with an empty workspace as Owner. No demo data transfers. |
+| Sign in | Return to a saved workspace. The session lasts four hours. Password, access and role changes invalidate earlier sessions. |
+
+Use the overview to add your first client. Create a project for the client, assign tasks to the project and issue a draft or sent invoice. Settings controls profile, business details and permitted membership changes. Without email configuration, login addresses are unverified and recovery is unavailable. With delivery configured, verify your address in Settings to enable recovery.
+
+[Account choices](docs/overview-access.png) · [Registration](docs/overview-registration.png) · [Getting started](docs/overview-onboarding.png) · [Temporary workspace](docs/overview-temporary.png)
+
+## Run locally
+
+Install Node 24 and .NET SDK 11. Run the builds in order because Vite replaces wwwroot and .NET packages it.
 
 ```sh
 npm ci
@@ -17,16 +32,16 @@ dotnet build -c Release
 npm start
 ```
 
-Open [Ledgerdesk on localhost](http://127.0.0.1:5207) and select **Explore demo**. Press Ctrl+K or Cmd+K to find Orbit Studio. Open a project, inspect its task completion, then open an invoice to download a PDF. Analytics separates invoice issue dates from the dates payments were recorded.
+Open [localhost](http://127.0.0.1:5207). The launcher keeps a loopback-only PostgreSQL cluster on 55492 in `.workspace-db`. **Back up any existing cluster first**. Startup runs a forward migration with the original local admin@example.test as the legacy Owner. For a different legacy administrator follow the offline migration instructions before launching. A fresh local installation also provisions a seeded private workspace for admin@example.test. The random password is in `.workspace-db.admin.key`. Protect all local key files alongside the database. Production never seeds that login. Stop the launcher before rebuilding on Windows.
 
-For local write access, use the administrator email `admin@example.test` and the generated password stored in `.workspace-db.admin.key`. Keep both key files private. The launcher creates a dedicated cluster in `.workspace-db` on loopback port 55492 and retains it between runs. It does not touch the earlier `.preview-db` cluster. Stop the launcher before rebuilding the .NET binary on Windows.
+The local launcher explicitly selects Development and LOCAL_TEST=1 for offline challenges. It does not use production credentials. Outside local development, public provisioning fails closed when Turnstile is unavailable. Do not expose the development launcher to the internet.
 
 ## Product tour
 
 - **Overview and analytics** show monthly billed amounts, receipts, client growth, completed tasks, invoice states and project progress. The 3, 6 and 12 month windows include the current partial month. Outstanding, overdue and operational counts reflect current records across all dates. Download monthly data as CSV.
 - **Clients and projects** have searchable, filtered lists and linked detail pages. Edit a client's status to archive it. Project progress uses completed tasks divided by total tasks. Project status remains a separate management decision.
 - **Tasks** have five stages, labels, assignees, priorities and deadlines. Move cards by their grip or use the status selector and up/down buttons. Reordering updates the cache immediately and restores it on failure. Filter boards above 200 matches to keep drag operations responsive.
-- **Invoices** start as drafts or sent records. Save a draft to preview server-calculated totals. Discount is a fixed USD amount before percentage tax. Administrators record payments manually. No payment processor or email service is connected. Downloads use jsPDF and AutoTable in the browser.
+- **Invoices** start as drafts or sent records. Save a draft to preview server-calculated totals. Discount is a fixed USD amount before percentage tax. Owners and administrators record payments manually. Payments are bookkeeping entries only. Downloads use jsPDF and AutoTable in the browser.
 - **Activity and notifications** use audit records, upcoming deadlines, overdue invoices and open assignments. Appearance and date preferences stay in this browser.
 
 [Tablet preview](docs/overview-768.png) · [Mobile preview](docs/overview-390.png) · [Small phone](docs/overview-320.png)
@@ -45,68 +60,68 @@ The same ASP.NET Core application serves the Vite production bundle and JSON API
 | Read projections, mutations and validation | [Queries.cs](Queries.cs), [Changes.cs](Changes.cs) |
 | EF Core model and migrations | [Models.cs](Models.cs), [Desk.cs](Desk.cs), [Seed.cs](Seed.cs), [Migrations](Migrations) |
 
-### Data model and invariants
+### Data and authorization
 
-A client owns projects and invoices. Each task belongs to a project with an optional assigned account. Join tables connect project teams and task labels. An invoice can reference a project of the same client. Items belong to invoices and payments have unique UUIDs. Business information supplies the invoice sender. Activity retains actor names and record IDs even after deletion.
+A permanent registration creates a UUID workspace, credential, explicit Owner membership and sender settings in one transaction. A credential currently has one home workspace. Managed team logins join only that business. Fictional assignees have no login. Private and editable demo workspaces share public tables. A separate fixed showcase schema has read-only runtime grants.
 
-PostgreSQL enforces foreign keys, invoice number uniqueness, amount checks and a composite project/client relationship. A sequence generates invoice numbers. The API calculates totals with decimals, rounds to cents and commits each payment, balance update and audit event together. Unsettled sent invoices past their due date take precedence over partially paid status. Paid and void invoices cannot receive payments. Only drafts can be deleted. Version checks reject stale writes with HTTP 409.
-
-### Access
-
-| Role | Permissions |
+| Role | Rights |
 | --- | --- |
-| Administrator | Operational writes, deletion, invoices, user registration, role changes, business settings and account activity |
-| Member | Client, project and task creation and editing, read access to invoices and operational activity |
-| Viewer | Read access only |
-| Public demo | Viewer in the isolated `showcase` schema |
+| Owner | All business operations, manage Admins, transfer ownership and delete the workspace with password and exact name confirmation |
+| Admin | Manage operations, invoicing, payments, settings, Members and Viewers |
+| Member | Create and update clients, projects and tasks. Read invoices and operational activity |
+| Viewer | Read business records. A real user may maintain their own profile and password |
+| Temporary Owner | Business operations only. No team provisioning, ownership actions, recovery or email |
+| Showcase visitor | Read-only Viewer |
 
-Private users share one workspace in `public`. Registration is administrator-controlled. Seeded fictional team members have no usable password. Authentication uses ASP.NET Core cookie tickets and Identity password hashing. Sessions expire after four hours. A password or role change invalidates prior tickets. Cookies use HttpOnly and strict SameSite, with Secure required outside development. Login and profile changes share a fixed-window limiter. Same-origin writes require a custom header, and cross-origin requests are not enabled.
+No workspace role can access platform administration or Swagger. Revoke and restore membership from Settings. Self-service deletion is at workspace scope and permanently deletes the associated logins. There is no individual account erasure workflow for team members.
 
-## API
+The protected ASP.NET cookie carries the server-issued workspace capability and membership stamp. The backend checks live membership and expiration on each request. Writes require JSON (except bodyless DELETE), X-Desk set to 1, same-origin browser requests and no CORS. The app uses HttpOnly, Strict SameSite and production Secure cookies. The browser stores only appearance and layout preferences locally. Session-specific TanStack Query keys, cancellation, tab notifications, no-store responses and full navigation separate sign-ins.
 
-Open the [OpenAPI JSON](http://127.0.0.1:5207/swagger/v1/swagger.json) in an administrator session. Use JSON request bodies, session cookies and the header `X-Desk: 1` on writes. [Integration tests](tests.mjs) contain runnable requests.
+EF query filters, guarded saves, composite PostgreSQL foreign keys and row-level policies protect each business. Database sessions set an opaque capability inside the request transaction. A workspace lock serializes writers before version checks, counter allocation, quotas, payment recording and board movement. Labels, invoice numbers and payment UUIDs are local to a workspace. PostgreSQL retains amount checks and requires an invoice project to match its client. Discounts precede percentage tax and totals round to cents. Only drafts are editable or deletable. Sent unpaid invoices past due appear overdue, including partially paid balances.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| POST | /api/login, /api/demo, /api/logout | Start or end a session |
-| GET | /api/session, /api/me | Optional session bootstrap or protected profile |
-| GET | /api/overview?months=6 | Financial and operational aggregates |
-| GET | /api/search?q=orbit, /api/options | Grouped search and related-record choices |
-| GET, POST | /api/{kind} | List or create clients, projects, tasks and invoices |
-| GET, PUT, DELETE | /api/{kind}/{id} | Detail, edit or delete with version |
-| PUT | /api/tasks/{id}/move | Change status and insert before a task ID or append |
-| POST | /api/invoices/{id}/payments, /api/invoices/{id}/void | Record a payment or void an unpaid invoice |
-| GET | /api/activity, /api/notifications | Filtered history and derived reminders |
-| GET, POST, PUT | /api/accounts, /api/accounts/{id} | List, register and change roles |
-| PUT | /api/profile, /api/business | Edit profile, password or sender details |
+### Limits and lifecycle
 
-List parameters include `q`, `status`, `page`, `size`, `parent`, `project` and `sort`. Pages start at 1 and default to 10 rows. Sorting accepts name, status, due or board order where applicable. PUT requests include the current version in JSON. DELETE and void use the version query parameter.
+| Resource | Editable demo | Permanent |
+| --- | ---: | ---: |
+| Clients / projects / tasks | 30 / 50 / 250 | 300 / 500 / 2,500 |
+| Invoices / items / payments | 100 / 1,000 / 500 | 1,000 / 5,000 / 4,000 |
+| Labels / members / recent audit events | 100 / 10 / 1,000 | 500 / 50 / 5,000 |
 
-## Migration and hosting
+Use `Limits__Workspace__Tasks`, `Limits__Demo__Clients` and equivalent keys in [Protection.cs](Protection.cs). The platform defaults to 50 active demos and 100 permanent workspaces including any legacy private workspace. DemoHours accepts 1–168. Fixed UTC expiration blocks access immediately. A hosted worker runs on wake and every 30 minutes. Provisioning also requests cleanup. Each pass removes up to five expired demos with cascading deletion, skipping busy workspaces. Sleeping infrastructure can delay physical deletion.
 
-For an external PostgreSQL instance, provide a private Npgsql connection string in `DATABASE` and a 16–128 character `ADMIN_PASSWORD` for initial setup. The database role needs schema creation and migration privileges. Use a dedicated database, verified TLS and HTTPS. Launch the published application directly with these variables. The npm launcher supplies its own local configuration.
+The defaults allow 5 registration attempts, 3 editable demos and 60 guest sessions per IP per hour. Login permits 5 failures per normalized identifier and 30 attempts per IP per 15 minutes. Durable counters return Retry-After and have bounded retention. Other defaults are 360 reads, 100 writes and 60 overview requests per minute per workspace or anonymous IP, 24 concurrent requests, 64 KiB bodies, 100 search characters, 200 rows per page and 50 lines per invoice. Set Limits__register, Limits__trial, Limits__guest, Limits__login, Limits__login-ip, Limits__Reads, Limits__Writes, Limits__Reports or Limits__Concurrent. See the [deployment guide](docs/deployment.md) for proxy limitations, backup, rollback, mail, Turnstile, Render and free-tier budgets.
 
-1. Back up the original database and test on a restored copy. Stop old application writers.
-2. Start the Release build with `DATABASE` pointing to the copy. Startup runs EF migrations for both schemas. The initial import reuses Accounts and Logs, preserves Entries, maps related IDs and creates one item per legacy invoice. Duplicate old invoice numbers must be resolved before import. Failed imports roll back.
-3. Verify counts, invoice balances and the ability to sign in. Old records lack payment history. Imported paid invoices use the migration time for payment, and issue dates use the earlier of migration day and due date. Historic trends reflect those assumptions. Restore the backup to downgrade.
+## JSON API
 
-The [Dockerfile](Dockerfile) and [Render blueprint](render.yaml) build a single web service. Connect the repository to Render using the blueprint, keep the generated administrator password secret and use `/health` for readiness. With no DATABASE configured, [start.sh](start.sh) starts PostgreSQL on a private Unix socket. This free demo configuration can cold-start and loses changes when the container is replaced or restarted. External database persistence and durable ASP.NET key storage require separate configuration.
+Use the same-origin /api prefix. See [tests.mjs](tests.mjs) and [tenants.mjs](tenants.mjs) for complete requests. Versioned PUT bodies and DELETE or void version query parameters reject stale writes with 409. Lists accept q, page, size, status, parent, project and sort where applicable.
+
+| Routes | Operations |
+| --- | --- |
+| GET config, session, me | Public settings, optional bootstrap and protected session |
+| POST register, login, demo, trial, logout | Permanent registration, sign-in, showcase, editable demo, sign-out |
+| GET overview, search, options, activity, notifications | Reports, lookup and history |
+| clients, projects, tasks, invoices | GET list or ID, POST new, PUT or DELETE ID |
+| PUT tasks/{id}/move | Set status and optional before ID |
+| POST invoices/{id}/payments or void | Record a payment with UUID or void an unpaid invoice |
+| PUT profile, business | Profile, password and sender settings |
+| GET/POST accounts, PUT accounts/{id} | Team, provisioning, roles and access |
+| POST workspace/transfer/{id}, workspace/delete | Protected ownership actions |
+| POST verify, recover, redeem, accounts/{id}/invite | Optional mail flows |
 
 ## Verification
 
-Build both layers first. The test launcher starts a fresh PostgreSQL cluster on an available loopback port. The API listens on 5208 during API and browser tests, or 5209 for migration checks. Run the API and browser suites sequentially.
+Run after both builds. Tests use disposable real PostgreSQL clusters and dynamic ports. Browser tests regenerate the screenshots. The tenant and browser suites also run the base API suite. The database-copy fixtures test both the older Entries import and the already migrated Integrity model. Provider responses in tenant tests use local HTTP servers. No mail is delivered.
 
 ```sh
 npm test
+npm run test:tenants
 npm run test:migration
+npm run test:upgrade
 npx playwright-core install chromium firefox webkit
 npm run test:browser
+npm audit
+dotnet package list --vulnerable --include-transitive
+dotnet publish -c Release
 ```
 
-The browser suite includes the API checks, desktop and mobile width assertions, keyboard search, navigation, filters, theme switching, PDF download, authentication, task movement with reload and invoice creation. Chromium regenerates the screenshots under docs. Measurements printed by the suite describe the local machine and small seeded dataset. They are not production load tests.
-
-This project is a fictional demonstration. Avoid entering private client data, real payment information or production credentials.
-
-### Local performance sample
-
-On the Windows development machine, 21 sequential requests to the six-month overview after one warm-up measured 51.9 ms median and 86.6 ms at the 95th percentile. These measurements include loopback HTTP and JSON parsing. The first request took 1.23 seconds. The production build reported 101.90 kB gzip for the main JavaScript and 132.92 kB gzip for the lazy dashboard chunk. Network transfer, free-host cold starts and a larger dataset will change these results.
+Production requires a persistent external database and separate credentials. Follow [the runbook](docs/deployment.md) before enabling public traffic. The free-tier target is $0 per month while within provider allowances. Storage and availability are limited. This portfolio implementation has no billing, guaranteed uptime or unattended backup service.
