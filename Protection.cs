@@ -12,6 +12,20 @@ public sealed class Protection(Storage store, IConfiguration config, IHostEnviro
     public int Cap(bool demo) => demo ? Limit("Demos", 50) : Limit("Permanent", 100);
     public static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
     bool Skip => env.IsDevelopment() && config["LOCAL_TEST"] == "1" && string.IsNullOrEmpty(config["TURNSTILE_SECRET"]);
+    public bool EnrollmentAllowed(string? email)
+    {
+        if (env.IsDevelopment() || config["PUBLIC_REGISTRATION"] == "1") return true;
+        return !string.IsNullOrWhiteSpace(email) &&
+            (config["STAGING_EMAILS"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Contains(email.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
+    public bool EnrollmentAllowed(string? email)
+    {
+        if (env.IsDevelopment() || config["PUBLIC_REGISTRATION"] == "1") return true;
+        return !string.IsNullOrWhiteSpace(email) &&
+            (config["STAGING_EMAILS"] ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Contains(email.Trim(), StringComparer.OrdinalIgnoreCase);
+    }
     public object Settings(bool mail) => new { mail, hours = Hours, siteKey = Skip ? null : config["TURNSTILE_SITE"], enabled = Skip || (Ready && !string.IsNullOrEmpty(config["TURNSTILE_SITE"])) };
     bool Ready => !string.IsNullOrWhiteSpace(config["TURNSTILE_SECRET"]) && !string.IsNullOrWhiteSpace(config["TURNSTILE_HOST"]);
 

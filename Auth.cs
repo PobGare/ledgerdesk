@@ -79,6 +79,7 @@ public static class Auth
     static async Task<IResult> Create(HttpContext c, Desk db, Protection limits, Register? input, string? token)
     {
         bool demo = input == null;
+        if (!limits.EnrollmentAllowed(input?.Email)) throw new CapacityException();
         await limits.Public(c, demo ? "trial" : "register", token);
         if (input != null && (!ValidName(input.Business, 100) || input.Password != input.Confirm))
             throw new ValidationException("Check the business name and matching passwords.");

@@ -3,6 +3,31 @@ using System.Security.Cryptography;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.DataProtection.Repositories;
 using Npgsql;
+using System.Data.Common;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+// Managed proxies may ignore the startup search_path. Apply it on every
+// logical open, including pooled connections and EF migration connections.
+sealed class SchemaPath(bool guest) : DbConnectionInterceptor
+{
+    public static readonly SchemaPath Showcase = new(true), Private = new(false);
+    DbCommand SelectSchema(DbConnection connection)
+    {
+        var command = connection.CreateCommand();
+        command.CommandText = guest ? "SET search_path TO showcase,pg_temp" : "SET search_path TO public,pg_temp";
+        return command;
+    }
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+    {
+        using var command = SelectSchema(connection);
+        command.ExecuteNonQuery();
+    }
+    public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        await using var command = SelectSchema(connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+}
 
 public sealed class Storage(IConfiguration config, IHostEnvironment env) : IXmlRepository
 {
@@ -21,7 +46,8 @@ public sealed class Storage(IConfiguration config, IHostEnvironment env) : IXmlR
         return cs.ToString();
     }
     public Desk Open(bool guest = false, bool migration = false) =>
-        new(new DbContextOptionsBuilder<Desk>().UseNpgsql(Connection(migration ? "MIGRATION_DATABASE" : "DATABASE", guest)).Options);
+        new(new DbContextOptionsBuilder<Desk>().UseNpgsql(Connection(migration ? "MIGRATION_DATABASE" : "DATABASE", guest))
+            .AddInterceptors(guest ? SchemaPath.Showcase : SchemaPath.Private).Options);
 
     public NpgsqlConnection AuthDb() => new(Connection("AUTH_DATABASE"));
 
@@ -105,6 +131,8 @@ public sealed class Storage(IConfiguration config, IHostEnvironment env) : IXmlR
             await using var db = Open(guest, true);
             await db.Database.OpenConnectionAsync();
             if (guest) await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA IF NOT EXISTS showcase");
+            if (await db.Database.SqlQueryRaw<string>("SELECT current_schema()::text AS \"Value\"").SingleAsync() != (guest ? "showcase" : "public"))
+                throw new InvalidOperationException("Unexpected migration schema");
             var owner = config["LEGACY_OWNER"] ?? "";
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('desk.owner',{owner},false)");
             if (env.IsDevelopment() && config["TEST_INTEGRITY"] == "1")
