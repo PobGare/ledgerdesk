@@ -1,0 +1,17 @@
+PUBLIC_ORIGIN=https://ledgerdesk-workspace.onrender.com
+DATABASE=Host=<direct-host>;Database=<database>;Username=ledger_app;Password=<app-password>;SSL Mode=VerifyFull
+AUTH_DATABASE=Host=<direct-host>;Database=<database>;Username=ledger_auth;Password=<auth-password>;SSL Mode=VerifyFull
+KEY_ENCRYPTION=<base64-of-32-random-bytes>
+TURNSTILE_HOST=ledgerdesk-workspace.onrender.com
+TURNSTILE_SITE=<site-key>
+TURNSTILE_SECRET=<server-secret>
+# Optional Resend integration
+# RESEND_KEY=<sending-only-key>
+# MAIL_FROM=<address-on-verified-domain>
+DemoHours=24
+Limits__Demos=50
+Limits__Permanent=100
+Limits__Workspace__Clients=300
+# Separate offline migration environment ONLY
+# MIGRATION_DATABASE=Host=<direct-host>;Database=<database>;Username=<schema-owner>;Password=<migration-password>;SSL Mode=VerifyFull
+# LEGACY_OWNER=<authorized-existing-admin-email>

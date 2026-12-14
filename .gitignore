@@ -10,3 +10,8 @@ wwwroot/
 *.user
 *.key
 !docs/overview-*.png
+
+*.dump
+*.backup
+*.pfx
+appsettings.*.json

@@ -4,3 +4,9 @@ bin
 obj
 wwwroot
 *.key
+
+*.log
+*.dump
+*.backup
+*.pfx
+appsettings.*.json
