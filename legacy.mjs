@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
-export async function fixture(pg) {
+import { pbkdf2Sync, randomBytes } from "node:crypto";
+export async function fixture(pg, password) {
+  const salt = randomBytes(16);
+  const header = Buffer.alloc(13);
+  header[0] = 1;
+  header.writeUInt32BE(2, 1);
+  header.writeUInt32BE(100000, 5);
+  header.writeUInt32BE(16, 9);
+  const hash = Buffer.concat([
+    header,
+    salt,
+    pbkdf2Sync(password, salt, 100000, 32, "sha512"),
+  ]).toString("base64");
   const client = pg.getPgClient("postgres", "127.0.0.1");
   await client.connect();
   await client.query(`
@@ -16,10 +28,11 @@ export async function fixture(pg) {
  (14,'INV-101','invoices','Paid',11,null,159.95,current_date),
  (15,'INV-102','invoices','Unpaid',11,null,110,current_date);
  `);
+  await client.query('UPDATE "Accounts" SET "Hash"=$1', [hash]);
   await client.end();
 }
-export async function verify(pg) {
-  const client = pg.getPgClient("postgres", "127.0.0.1");
+export async function verify(pg, url, password) {
+  const client = pg.getPgClient("restored", "127.0.0.1");
   await client.connect();
   try {
     for (const [sql, value] of [
@@ -40,7 +53,37 @@ export async function verify(pg) {
         String(Object.values((await client.query(sql)).rows[0])[0]),
         String(value),
       );
-    console.log("Legacy migration passed");
+    const login = await fetch(url + "/api/login", {
+      method: "POST",
+      headers: { "X-Desk": "1", "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "legacy@example.test", password }),
+    });
+    assert.equal(login.status, 200);
+    const session = await fetch(url + "/api/me", {
+      headers: { cookie: login.headers.get("set-cookie").split(";")[0] },
+    });
+    assert.equal((await session.json()).user.role, "Owner");
+    assert.equal(
+      (
+        await client.query(
+          'SELECT count(*) FROM "Invoices" i WHERE "Paid"<>(SELECT coalesce(sum("Amount"),0) FROM "Payments" WHERE "InvoiceId"=i."Id")',
+        )
+      ).rows[0].count,
+      "0",
+    );
+    assert.equal(
+      (
+        await client.query(
+          'SELECT count(*) FROM "Clients" c JOIN "Projects" p ON c."Id"=p."ClientId" AND c."WorkspaceId"=p."WorkspaceId"',
+        )
+      ).rows[0].count,
+      "1",
+    );
+    assert.equal(
+      (await client.query('SELECT count(*) FROM "Identities"')).rows[0].count,
+      "1",
+    );
+    console.log("14 restored migration checks passed");
   } finally {
     await client.end();
   }

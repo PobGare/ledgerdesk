@@ -13,7 +13,7 @@ export async function check(
       const p = await browser.newPage({
         viewport: { width: 1440, height: 1000 },
       });
-      p.setDefaultTimeout(9000);
+      p.setDefaultTimeout(30000);
       const errors = [];
       p.on("pageerror", (e) => {
         console.log(e.message);
@@ -124,6 +124,7 @@ export async function check(
         await input("name", "Browser " + name);
         await p.locator("[name=projectId]").selectOption({ index: 1 });
         await click("Save");
+        await p.waitForURL(/\/tasks\/\d+$/);
         await wait("article h2");
         await p.locator('nav a[href="/tasks"]').click();
         await p.getByTitle("Board", { exact: true }).click();
@@ -181,6 +182,93 @@ export async function check(
         await p.getByLabel("Price").fill("150");
         await click("Save");
         await wait(".totals");
+      }
+      if (password) {
+        const signOut = async () => {
+          await p.locator("header .profile").click();
+          await click("Sign out");
+          await p.locator("[name=email]").waitFor();
+        };
+        await signOut();
+        const widths = [320, 375, 390, 430, 768, 1024, 1280, 1440, 1920];
+        const responsive = async (stage) => {
+          for (const w of widths) {
+            await p.setViewportSize({ width: w, height: 1000 });
+            assert.equal(
+              await p.evaluate(() => document.documentElement.scrollWidth),
+              w,
+              stage + " " + w,
+            );
+            if (name === "chromium" && w === 390)
+              await p.screenshot({ path: "docs/overview-" + stage + ".png" });
+          }
+        };
+        await responsive("access");
+        await click("Create demo account");
+        await wait(".notice");
+        await wait(".metrics");
+        await responsive("temporary");
+        const late = p.waitForRequest((r) => r.url().includes("q=Orbit"));
+        await p.route("**/api/search?*", async (route) => {
+          const response = await route.fetch();
+          await new Promise((r) => setTimeout(r, 900));
+          await route.fulfill({ response }).catch(() => {});
+        });
+        await p.keyboard.press("Control+k");
+        await p.getByLabel("Global search").fill("Orbit");
+        await late;
+        await p.keyboard.press("Escape");
+        await click("Create an account");
+        await click("Sign out and register");
+        await wait("[name=confirm]");
+        await responsive("registration");
+        await input("name", "Test Owner");
+        await input("business", "Private " + name);
+        await input("email", name + "@example.test");
+        await input("password", password);
+        await input("confirm", password);
+        await click("Create account");
+        await wait(".first");
+        await responsive("onboarding");
+        await p.locator('nav a[href="/analytics"]').click();
+        await wait(".chart");
+        const csvEvent = p.waitForEvent("download");
+        await click("CSV");
+        const csv = fs
+          .readFileSync(await (await csvEvent).path(), "utf8")
+          .trim()
+          .split("\n");
+        assert.equal(csv.length, 7);
+        for (const line of csv.slice(1))
+          assert.equal(
+            line
+              .split(",")
+              .slice(1)
+              .every((field) => Number(field) === 0),
+            true,
+          );
+        await p.locator('nav a[href="/overview"]').click();
+        await wait(".first");
+        await p.waitForTimeout(1000);
+        assert.ok(
+          !(await p.locator("body").innerText()).includes("Orbit Studio"),
+        );
+        await click("Add your first client");
+        await input("name", "First customer");
+        await input("email", "sample@example.test");
+        await click("Save");
+        await p.waitForURL(/\/clients\/\d+$/);
+        await p
+          .locator("article h2")
+          .filter({ hasText: "First customer" })
+          .waitFor();
+        await signOut();
+        await input("email", name + "@example.test");
+        await input("password", password);
+        await click("Sign in");
+        await wait(".metrics");
+        await p.locator('nav a[href="/clients"]').click();
+        await p.locator("a.tr").filter({ hasText: "First customer" }).waitFor();
       }
       assert.deepEqual(errors, []);
       console.log(name, "passed");

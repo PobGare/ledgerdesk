@@ -28,13 +28,19 @@ export default async function run(url, password) {
   );
   await call("login", { ...admin, password: "invalid" }, 401);
   await call("login", admin);
-  assert.ok(cookie.startsWith("ledgerdesk.v2="));
-  assert.equal((await call("me")).user.role, "Admin");
+  assert.ok(cookie.startsWith("ledgerdesk.v3="));
+  assert.equal((await call("me")).user.role, "Owner");
   const swagger = await fetch(url + "/swagger/v1/swagger.json", {
     headers: { cookie },
   });
-  assert.equal(swagger.status, 200);
-  const member = { email: "staff@example.test", role: "Member", password };
+  assert.equal(swagger.status, 404);
+  const member = {
+    email: "staff@example.test",
+    role: "Member",
+    name: "Staff",
+    current: password,
+    password,
+  };
   await call("accounts", member);
   await call("accounts", member, 409);
   assert.ok(!(await call("accounts")).some((a) => "hash" in a));
@@ -138,7 +144,12 @@ export default async function run(url, password) {
   await call("login", member, 401);
   await call("login", admin);
   const staff = (await call("accounts")).find((x) => x.email === member.email);
-  await call("accounts/" + staff.id, { role: "Viewer" }, 200, "PUT");
+  await call(
+    "accounts/" + staff.id,
+    { role: "Viewer", current: password },
+    200,
+    "PUT",
+  );
   await call("login", { ...member, password: password + "x" });
   await call("clients", client, 403);
   await call("logout", {});

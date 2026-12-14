@@ -8,7 +8,9 @@
     "build": "tsc && vite build --outDir wwwroot",
     "start": "node local.mjs",
     "test:browser": "node local.mjs --test --browser",
-    "test:migration": "node local.mjs --test --legacy"
+    "test:migration": "node local.mjs --test --legacy",
+    "test:tenants": "node local.mjs --test --tenants",
+    "test:upgrade": "node local.mjs --test --legacy --previous"
   },
   "keywords": [],
   "author": "",
