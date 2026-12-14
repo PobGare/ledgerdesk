@@ -38,6 +38,7 @@ public static class Queries
         api.MapGet("/{kind}", async (Desk db, string kind, string? q, string? status, string? sort, int? parent, int? project, int page = 1, int size = 10) =>
         {
             Validate(q, page, size);
+            if (status?.Length > 32 || sort?.Length > 20) throw new ValidationException("Invalid filters.");
             var rows = db.Rows(kind);
             if (!string.IsNullOrWhiteSpace(q)) { q = q.ToLower(); rows = rows.Where(x => x.Name.ToLower().Contains(q) || x.Parent.ToLower().Contains(q)); }
             if (!string.IsNullOrEmpty(status)) rows = rows.Where(x => x.Status == status);
@@ -90,8 +91,8 @@ public static class Queries
         {
             clients = await db.Clients.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToArrayAsync(),
             projects = await db.Projects.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name, x.ClientId }).ToArrayAsync(),
-            accounts = await db.Accounts.OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToArrayAsync()
-        }).RequireAuthorization(p => p.RequireRole("Member", "Admin"));
+            accounts = await db.Accounts.Where(x => x.Active).OrderBy(x => x.Name).Select(x => new { x.Id, x.Name }).ToArrayAsync()
+        }).RequireAuthorization(p => p.RequireRole("Member", "Admin", "Owner"));
         api.MapGet("/search", async (Desk db, string q) =>
         {
             Validate(q, 1, 1); q = q.ToLowerInvariant();
@@ -101,8 +102,8 @@ public static class Queries
         });
         api.MapGet("/activity", async (Desk db, ClaimsPrincipal u, string? q, string? kind, int? id, int page = 1) =>
         {
-            Validate(q, page, 10); var logs = db.Logs.AsQueryable();
-            if (!u.IsInRole("Admin")) logs = logs.Where(x => x.Kind != "" && x.Kind != "accounts");
+            Validate(q, page, 10); if (kind?.Length > 32) throw new ValidationException("Invalid filter."); var logs = db.Logs.AsQueryable();
+            if (!u.IsInRole("Admin") && !u.IsInRole("Owner")) logs = logs.Where(x => x.Kind != "" && x.Kind != "accounts");
             if (!string.IsNullOrEmpty(kind)) logs = logs.Where(x => x.Kind == kind);
             if (id != null) logs = logs.Where(x => x.RecordId == id);
             if (!string.IsNullOrEmpty(q)) { q = q.ToLower(); logs = logs.Where(x => x.Action.ToLower().Contains(q) || x.Actor.ToLower().Contains(q)); }
@@ -136,6 +137,8 @@ public static class Queries
         var today = Today;
         return new
         {
+            hasClients = await db.Clients.AnyAsync(),
+            hasTasks = await db.Tasks.AnyAsync(),
             trend = Enumerable.Range(0, months).Select(i => start.AddMonths(i)).Select(d => new { month = d.ToString("MMM yy", System.Globalization.CultureInfo.InvariantCulture), invoiced = issued.Find(x => x.Year == d.Year && x.Month == d.Month)?.value ?? 0, paid = paid.Find(x => x.Year == d.Year && x.Month == d.Month)?.value ?? 0, completed = jobs.Find(x => x.Year == d.Year && x.Month == d.Month)?.value ?? 0, clients = growth.Find(x => x.Year == d.Year && x.Month == d.Month)?.value ?? 0 }),
             revenue = await payments.SumAsync(x => x.Amount),
             invoiced = await range.SumAsync(x => x.Total),

@@ -1,19 +1,10 @@
 public static class Seed
 {
-    public static async Task Initialize(Desk db, string? secret, bool demo)
+    public static async Task Populate(Desk db)
     {
-        await db.Database.MigrateAsync();
-        if (await db.Businesses.AnyAsync()) return;
-        db.Businesses.Add(new Business());
-        if (await db.Accounts.AnyAsync()) { await db.SaveChangesAsync(); return; }
-        if (!demo)
-        {
-            if (secret is not { Length: >= 16 and <= 128 }) throw new Exception("Set ADMIN_PASSWORD (16–128 characters)");
-            db.Add(Auth.User("admin@example.test", secret, "Admin", "Alex Morgan"));
-        }
         string[] clients = ["Orbit Studio", "Westline", "Pine & Co", "Archway", "Keystone", "Fieldwork", "Modular", "Ridge Labs", "Northstar", "Cobalt", "Lumen Works", "Forma Health", "Atlas Supply", "Juniper"];
         string[] names = ["Brand identity", "Storefront redesign", "Analytics portal", "Mobile checkout", "Customer research", "Design system", "Product launch", "Member dashboard", "Growth strategy", "iOS application", "Marketing site", "Patient portal", "Catalog refresh", "Motion toolkit"];
-        var team = new[] { "Mia Chen", "Jon Bell", "Ava Khan" }.Select((n, i) => new Account { Name = n, Email = $"team{i}@example.test", Role = "Member" }).ToArray();
+        var team = new[] { "Mia Chen", "Jon Bell", "Ava Khan" }.Select((n, i) => new WorkspaceMembership { Name = n, Email = $"team{i}@example.test", Role = "Member" }).ToArray();
         var labels = new[] { "Design", "Research", "Engineering" }.Select(x => new Label { Name = x }).ToArray();
         var now = DateTime.UtcNow; var today = DateOnly.FromDateTime(now);
         for (int i = 0; i < clients.Length; i++)
@@ -39,7 +30,7 @@ public static class Seed
             if (inv.Status == "Sent" && (i > 8 || i == 2 || i == 4))
             {
                 inv.Paid = i == 2 ? 900 : inv.Total;
-                inv.Payments.Add(new Payment { Amount = inv.Paid, At = inv.Created.AddDays(4) });
+                inv.Payments.Add(new Payment { Id = Guid.NewGuid(), WorkspaceId = db.Tenant, Amount = inv.Paid, At = inv.Created.AddDays(4) });
             }
             db.Add(inv);
         }

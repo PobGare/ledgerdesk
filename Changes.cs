@@ -23,7 +23,6 @@ public class Changes(Desk db, IHttpContextAccessor context)
     static void Version(Record row, int version) { if (row.Version != version) throw new DbUpdateConcurrencyException(); }
     public async Task<IResult> Save(string kind, int? id, Edit input)
     {
-        await using var tx = await db.Database.BeginTransactionAsync();
         Record row = id.HasValue ? await Load(kind, id.Value) : kind switch { "clients" => new Client(), "projects" => new Project(), "tasks" => new Job(), "invoices" => new Invoice(), _ => throw new KeyNotFoundException() };
         Version(row, input.Version);
         var old = row.Status;
@@ -42,14 +41,14 @@ public class Changes(Desk db, IHttpContextAccessor context)
                 Check(input.Status is "Planned" or "In Progress" or "On Hold" or "Completed" or "Cancelled" && !(input.Start > input.Due));
                 if (id != null && p.ClientId != input.ClientId) Check(!await db.Invoices.AnyAsync(x => x.ProjectId == id), "This project has linked invoices.");
                 p.ClientId = input.ClientId; p.Start = input.Start; p.Due = input.Due; p.Priority = input.Priority;
-                var ids = input.Team ?? [];
-                p.Team = await db.Accounts.Where(x => ids.Contains(x.Id)).ToListAsync(); Check(p.Team.Count == ids.Length); break;
+                var ids = input.Team ?? []; Check(ids.Length <= 50);
+                p.Team = await db.Accounts.Where(x => x.Active && ids.Contains(x.Id)).ToListAsync(); Check(p.Team.Count == ids.Length); break;
             case Job j:
                 Check(Columns.Contains(input.Status) && await db.Projects.AnyAsync(x => x.Id == input.ProjectId), "Choose a project and status.");
                 j.ProjectId = input.ProjectId!.Value; j.Due = input.Due; j.Priority = input.Priority;
                 if (input.AssigneeId != j.AssigneeId)
                 {
-                    j.Assignee = input.AssigneeId == null ? null : await db.Accounts.SingleOrDefaultAsync(a => a.Id == input.AssigneeId) ?? throw new ValidationException("Unknown assignee.");
+                    j.Assignee = input.AssigneeId == null ? null : await db.Accounts.SingleOrDefaultAsync(a => a.Active && a.Id == input.AssigneeId) ?? throw new ValidationException("Unknown assignee.");
                     assignment = j.Assignee == null ? " · unassigned" : " · assigned to " + j.Assignee.Name;
                 }
                 if (old != input.Status) { j.Completed = input.Status == "Completed" ? DateTime.UtcNow : null; j.Position = await EndPosition(input.Status); }
@@ -61,10 +60,10 @@ public class Changes(Desk db, IHttpContextAccessor context)
                 Check(old is "" or "Draft" && input.Status is "Draft" or "Sent", "Only drafts can be edited.");
                 Check(input.Issue != default && input.Issue <= input.Due && input.Due != null && input.Issue <= DateOnly.FromDateTime(DateTime.UtcNow));
                 Check(input.ProjectId == null || await db.Projects.AnyAsync(x => x.Id == input.ProjectId && x.ClientId == input.ClientId), "Project must belong to this client.");
-                Check(input.Items is { Length: > 0 and <= 50 } && input.Items.All(x => x != null && !string.IsNullOrWhiteSpace(x.Description) && x.Description.Length <= 180 && x.Quantity is > 0 and <= 10000 && Money(x.Price) && x.Price <= 10000000) && Money(input.Discount) && Money(input.Tax) && input.Tax <= 100, "Check line items, discount and tax.");
+                Check(input.Items is { Length: > 0 and <= 50 } && input.Items.All(x => x != null && !string.IsNullOrWhiteSpace(x.Description) && x.Description.Length <= 180 && x.Quantity is > 0 and <= 10000 && Money(x.Price) && x.Price <= 10000000) && input.Discount <= 5000000000000m && Money(input.Discount) && Money(input.Tax) && input.Tax <= 100, "Check line items, discount and tax.");
                 if (id == null)
                 {
-                    do { var n = await db.Database.SqlQueryRaw<long>("SELECT nextval('invoice_numbers') AS \"Value\"").SingleAsync(); b.Name = "INV-" + n; } while (await db.Invoices.AnyAsync(x => x.Name == b.Name));
+                    do { b.Name = "INV-" + db.Current.NextInvoice++; } while (await db.Invoices.AnyAsync(x => x.Name == b.Name));
                 }
                 b.ClientId = input.ClientId; b.ProjectId = input.ProjectId; b.Issue = input.Issue; b.Due = input.Due!.Value; b.Tax = input.Tax; b.Discount = input.Discount;
                 b.Items = input.Items!.Select(i => new Item { Description = i.Description, Quantity = i.Quantity, Price = i.Price }).ToList();
@@ -74,7 +73,7 @@ public class Changes(Desk db, IHttpContextAccessor context)
         if (id == null) db.Add(row); else db.Entry(row).Property(x => x.Updated).IsModified = true;
         await db.SaveChangesAsync();
         await Log(kind, row.Id, (id == null ? "Created " : "Updated ") + row.Name + (old == row.Status ? "" : " · " + row.Status) + assignment);
-        await tx.CommitAsync(); return Results.Ok(new { row.Id });
+        return Results.Ok(new { row.Id });
     }
     static bool Money(decimal value) => value >= 0 && decimal.Round(value, 2) == value;
     public async Task Pay(int id, Receipt data)
@@ -83,7 +82,7 @@ public class Changes(Desk db, IHttpContextAccessor context)
         Version(bill, data.Version);
         Check(data.Id != Guid.Empty && Money(data.Amount) && data.Amount > 0 && bill.Status == "Sent" && data.Amount <= bill.Total - bill.Paid, "Check payment amount and remaining balance.");
         if (bill.Payments.Any(x => x.Id == data.Id)) throw new DbUpdateConcurrencyException();
-        bill.Paid += data.Amount; bill.Payments.Add(new Payment { Id = data.Id, Amount = data.Amount });
+        bill.Paid += data.Amount; bill.Payments.Add(new Payment { WorkspaceId = db.Tenant, Id = data.Id, Amount = data.Amount });
         db.Entry(bill.Payments.Last()).State = EntityState.Added;
         await Log("invoices", id, $"Recorded ${data.Amount:F2} on {bill.Name}");
     }
@@ -108,6 +107,7 @@ public class Changes(Desk db, IHttpContextAccessor context)
         if (job.Status != move.Status) job.Completed = move.Status == "Completed" ? DateTime.UtcNow : null;
         job.Status = move.Status; list.Insert(at, job);
         for (int i = 0; i < list.Count; i++) list[i].Position = (i + 1) * 1024;
+        db.Entry(job).Property(x => x.Updated).IsModified = true;
         await Log("tasks", id, "Moved " + job.Name + " · " + job.Status);
     }
 }
@@ -115,17 +115,17 @@ public static class WriteApi
 {
     public static void WriteRoutes(this RouteGroupBuilder api)
     {
-        var write = api.MapGroup("").RequireAuthorization(p => p.RequireRole("Member", "Admin"));
+        var write = api.MapGroup("").RequireAuthorization(p => p.RequireRole("Member", "Admin", "Owner"));
         foreach (var kind in new[] { "clients", "projects", "tasks", "invoices" })
         {
             var routes = write.MapGroup("/" + kind);
-            if (kind == "invoices") routes.RequireAuthorization(p => p.RequireRole("Admin"));
+            if (kind == "invoices") routes.RequireAuthorization(p => p.RequireRole("Admin", "Owner"));
             routes.MapPost("", (Edit data, Changes changes) => changes.Save(kind, null, data));
             routes.MapPut("/{id:int}", (int id, Edit data, Changes changes) => changes.Save(kind, id, data));
-            routes.MapDelete("/{id:int}", (int id, int version, Changes changes) => changes.Delete(kind, id, version)).RequireAuthorization(p => p.RequireRole("Admin"));
+            routes.MapDelete("/{id:int}", (int id, int version, Changes changes) => changes.Delete(kind, id, version)).RequireAuthorization(p => p.RequireRole("Admin", "Owner"));
         }
         write.MapPut("/tasks/{id:int}/move", (int id, Move data, Changes changes) => changes.Reorder(id, data));
-        var billing = write.MapGroup("/invoices/{id:int}").RequireAuthorization(p => p.RequireRole("Admin"));
+        var billing = write.MapGroup("/invoices/{id:int}").RequireAuthorization(p => p.RequireRole("Admin", "Owner"));
         billing.MapPost("/payments", (int id, Receipt data, Changes changes) => changes.Pay(id, data));
         billing.MapPost("/void", (int id, int version, Changes changes) => changes.Void(id, version));
     }

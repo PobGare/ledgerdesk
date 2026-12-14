@@ -1,10 +1,11 @@
 using System.Text.Json.Serialization;
-public class Account
+public class WorkspaceMembership
 {
     public int Id { get; set; }
     public string Email { get; set; } = "";
     public string Role { get; set; } = "Member";
-    [JsonIgnore] public string Hash { get; set; } = "";
+    [JsonIgnore] public Guid? IdentityId { get; set; }
+    public bool Active { get; set; } = true;
     public string Name { get; set; } = "";
     [JsonIgnore] public int Stamp { get; set; }
 }
@@ -46,7 +47,7 @@ public class Project : Record
 {
     public int ClientId { get; set; }
     [JsonIgnore] public Client Client { get; set; } = null!;
-    public List<Account> Team { get; set; } = [];
+    public List<WorkspaceMembership> Team { get; set; } = [];
     public DateOnly? Start { get; set; }
     public DateOnly? Due { get; set; }
     public string Priority { get; set; } = "Medium";
@@ -57,7 +58,7 @@ public class Job : Record
     public int ProjectId { get; set; }
     [JsonIgnore] public Project Project { get; set; } = null!;
     public int? AssigneeId { get; set; }
-    public Account? Assignee { get; set; }
+    public WorkspaceMembership? Assignee { get; set; }
     public DateOnly? Due { get; set; }
     public DateTime? Completed { get; set; }
     public string Priority { get; set; } = "Medium";
@@ -95,8 +96,30 @@ public class Item
 }
 public class Payment
 {
+    [JsonIgnore] public Guid WorkspaceId { get; set; }
     public Guid Id { get; set; }
     public int InvoiceId { get; set; }
     public decimal Amount { get; set; }
     public DateTime At { get; set; } = DateTime.UtcNow;
+}
+
+public class Workspace
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "Permanent";
+    public DateTime Created { get; set; } = DateTime.UtcNow;
+    public DateTime? Expires { get; set; }
+    public bool Active { get; set; } = true;
+    [JsonIgnore] public Guid Capability { get; set; } = Guid.NewGuid();
+    [JsonIgnore] public long NextInvoice { get; set; } = 2000;
+}
+public class Credential
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public string Email { get; set; } = "";
+    [JsonIgnore] public string Hash { get; set; } = "";
+    public bool Verified { get; set; }
+    [JsonIgnore] public string? Token { get; set; }
+    [JsonIgnore] public DateTime? Until { get; set; }
 }
