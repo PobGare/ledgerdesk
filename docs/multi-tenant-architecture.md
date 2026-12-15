@@ -13,7 +13,7 @@ Baseline on clean main at 32e8cff, working branch codex/ledgerdesk-v2. Node 24.2
 
 ## Threats and operational assumptions
 
-Assume malicious authenticated tenants, forged identifiers and roles, stale or replayed cookies, cross-origin writes, bot signups, forwarded-header spoofing, pooled connections, concurrent updates and delayed cleanup. Derive authority on the server, bind references in SQL, reject stale versions, enforce same-origin JSON writes with a custom header and no CORS, trust only explicitly configured proxies, and rate-limit before expensive work. Treat deploy credentials, the authentication service and encryption key as trusted. A compromised server or migration owner is outside the RLS boundary. Never log secrets. Keep independent backups and stop writers during rollback. Use only fictional data pending independent security review.
+Assume malicious authenticated tenants, forged identifiers and roles, stale or replayed cookies, cross-origin writes, bot signups, forwarded-header spoofing, pooled connections, concurrent updates and delayed cleanup. Derive authority on the server, bind references in SQL, reject stale versions, enforce same-origin JSON writes with a custom header and no CORS, ignore forwarded addresses and verify short-lived network proofs from the Cloudflare Worker for public account and demo requests, and rate-limit before expensive work. Treat deploy credentials, the authentication service and encryption key as trusted. A compromised server or migration owner is outside the RLS boundary. Never log secrets. Keep independent backups and stop writers during rollback. Use only fictional data pending independent security review.
 
 ## Implementation and verification notes
 

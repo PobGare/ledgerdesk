@@ -4,7 +4,7 @@ Ledgerdesk is a multi-tenant portfolio app for clients, projects, tasks and invo
 
 [Existing public site](https://ledgerdesk-workspace.onrender.com/) · [Architecture](docs/multi-tenant-architecture.md) · [Migration and hosting](docs/deployment.md) · [Configuration example](configuration.example)
 
-The URL points to the existing installation. V2 requires an offline migration and service configuration before rollout.
+V2 is live at the original URL. Public signup, password sign-in, editable demos and the read-only showcase are enabled. See the [verification report](docs/verification.md) for the tested releases and limits.
 
 ![Overview with receipts, invoice status and project progress](docs/overview-1440.png)
 
