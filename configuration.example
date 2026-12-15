@@ -1,6 +1,8 @@
 PUBLIC_ORIGIN=https://ledgerdesk-workspace.onrender.com
 DATABASE=Host=<direct-host>;Database=<database>;Username=ledger_app;Password=<app-password>;SSL Mode=VerifyFull
 AUTH_DATABASE=Host=<direct-host>;Database=<database>;Username=ledger_auth;Password=<auth-password>;SSL Mode=VerifyFull
+VISITOR_KEY=<64-hex-characters-shared-only-with-the-worker>
+PUBLIC_REGISTRATION=0
 KEY_ENCRYPTION=<base64-of-32-random-bytes>
 TURNSTILE_HOST=ledgerdesk-workspace.onrender.com
 TURNSTILE_SITE=<site-key>

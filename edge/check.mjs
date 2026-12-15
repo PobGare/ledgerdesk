@@ -16,7 +16,7 @@ const api = live ? origin : "http://localhost:10000";
 async function check(value, status, path="demo") {
   const response = await fetch(api+"/api/"+path, {
     method:"POST", headers: { origin:api, "Content-Type":"application/json", "X-Desk":"1",
-      "X-Visitor":value, "X-Forwarded-For":"192.0.2.12", "CF-Connecting-IP":"192.0.2.12" },
+      "X-Visitor":value, "X-Forwarded-For":"192.0.2.12", ...(live ? {} : {"CF-Connecting-IP":"192.0.2.12"}) },
     body:"{}", redirect:"manual", signal:AbortSignal.timeout(100000)
   });
   if(response.status!==status) throw Error(path+" expected "+status+" received "+response.status);

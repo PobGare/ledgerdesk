@@ -528,7 +528,7 @@ export default async function run({
     await new Promise((r) => sink.listen(0, "127.0.0.1", r));
     try {
       await start({
-        TRUSTED_PROXY: "127.0.0.1",
+        // Forwarded addresses must never create a fresh quota.
         Limits__guest: "1",
         RESEND_KEY: "test",
         MAIL_FROM: "studio@example.test",
@@ -544,7 +544,7 @@ export default async function run({
         "POST",
         forward("198.51.100.17, 192.0.2.8"),
       );
-      await session()("demo", {}, 200, "POST", forward("192.0.2.9"));
+      await session()("demo", {}, 429, "POST", forward("192.0.2.9"));
       const recovery = session();
       await recovery("recover", { email: B.user.email });
       equal(messages.length, 0);
