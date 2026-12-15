@@ -10,7 +10,7 @@ public sealed class Protection(Storage store, IConfiguration config, IHostEnviro
     int Limit(string key, int fallback) => Math.Max(0, config.GetValue("Limits:" + key, fallback));
     public int Hours => Math.Clamp(config.GetValue("DemoHours", 24), 1, 168);
     public int Cap(bool demo) => demo ? Limit("Demos", 50) : Limit("Permanent", 100);
-    public static string Ip(HttpContext c) => c.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
+    public static string Ip(HttpContext c) => c.Items["visitor"] as string ?? c.Connection.RemoteIpAddress?.MapToIPv6().ToString() ?? "unknown";
     bool Skip => env.IsDevelopment() && config["LOCAL_TEST"] == "1" && string.IsNullOrEmpty(config["TURNSTILE_SECRET"]);
     public bool EnrollmentAllowed(string? email)
     {

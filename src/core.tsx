@@ -41,6 +41,28 @@ export async function api<T>(
   method = body ? "POST" : "GET",
   signal?: AbortSignal,
 ): Promise<T> {
+  const visitor: Record<string, string> = {};
+  if (
+    location.hostname === "ledgerdesk-workspace.onrender.com" &&
+    ["login", "register", "trial", "demo", "recover", "redeem"].includes(path)
+  ) {
+    try {
+      const response = await fetch(
+        "https://ledgerdesk-visitor.9poblox.workers.dev/proof",
+        {
+          credentials: "omit",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+          redirect: "error",
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      if (!response.ok) throw Error();
+      visitor["X-Visitor"] = await response.text();
+    } catch {
+      throw Error("Visitor verification unavailable. Please retry.");
+    }
+  }
   const send = () =>
     fetch("/api/" + (path === "me" ? "session" : path), {
       method,
@@ -48,6 +70,7 @@ export async function api<T>(
       cache: "no-store",
       credentials: "same-origin",
       headers: {
+        ...visitor,
         ...(sid ? { "X-Session": sid } : {}),
         "X-Desk": "1",
         "Content-Type": "application/json",

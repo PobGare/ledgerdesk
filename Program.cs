@@ -1,7 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
-using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -57,16 +56,12 @@ services.AddRateLimiter(o =>
         }));
 });
 var app = builder.Build();
-if (config["TRUSTED_PROXY"] is string proxy)
-{
-    var options = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor, ForwardLimit = 1 };
-    options.KnownProxies.Clear(); options.KnownIPNetworks.Clear();
-    options.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
-    app.UseForwardedHeaders(options);
-}
+var visitorKey = config["VISITOR_KEY"];
+if ((!dev || visitorKey != null) && (visitorKey is not { Length: 64 } || !visitorKey.All(char.IsAsciiHexDigit)))
+    throw new InvalidOperationException("Configure the visitor verification key.");
 app.Use(async (c, next) =>
 {
-    c.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+    c.Response.Headers.ContentSecurityPolicy = "default-src 'self'; connect-src 'self' https://ledgerdesk-visitor.9poblox.workers.dev https://challenges.cloudflare.com; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
     c.Response.Headers.XContentTypeOptions = "nosniff";
     c.Response.Headers["Referrer-Policy"] = "no-referrer";
     if (!c.Request.Path.StartsWithSegments("/api")) { await next(); return; }
@@ -77,6 +72,13 @@ app.Use(async (c, next) =>
         var headers = c.Request.Headers;
         if (headers["X-Desk"] != "1" || (c.Request.Method != "DELETE" && !c.Request.HasJsonContentType())) { c.Response.StatusCode = 400; return; }
         if ((headers.ContainsKey("Origin") && headers.Origin != expected) || headers["Sec-Fetch-Site"] == "cross-site") { c.Response.StatusCode = 403; return; }
+        if (visitorKey != null && c.Request.Path.Value!.TrimEnd('/').ToLowerInvariant() is
+            "/api/register" or "/api/trial" or "/api/demo" or "/api/login" or "/api/recover" or "/api/redeem")
+        {
+            var visitor = Visitor.Verify(headers["X-Visitor"].ToString(), visitorKey, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            if (visitor == null) { c.Response.StatusCode = 403; return; }
+            c.Items["visitor"] = visitor;
+        }
     }
     try { await next(); }
     catch (Exception ex) when (!c.Response.HasStarted)

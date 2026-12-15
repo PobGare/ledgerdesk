@@ -36,13 +36,17 @@ jobs:
           docker run --rm --network desk -e ASPNETCORE_ENVIRONMENT -e MIGRATION_DATABASE --entrypoint dotnet ledgerdesk:test Ledgerdesk.dll --migrate
           export DATABASE="Host=db;Database=postgres;Username=ledger_app;Password=$app"
           export AUTH_DATABASE="Host=db;Database=postgres;Username=ledger_auth;Password=$auth"
+          export VISITOR_KEY=$(openssl rand -hex 32)
+          echo "::add-mask::$VISITOR_KEY"
           start() {
-            docker run -d --name web --network desk -p 127.0.0.1:10000:10000 -e ASPNETCORE_ENVIRONMENT -e DATABASE -e AUTH_DATABASE -e KEY_ENCRYPTION -e PUBLIC_ORIGIN=http://localhost:10000 -e LOCAL_TEST=1 ledgerdesk:test
+            docker run -d --name web --network desk -p 127.0.0.1:10000:10000 -e ASPNETCORE_ENVIRONMENT -e DATABASE -e AUTH_DATABASE -e KEY_ENCRYPTION -e PUBLIC_ORIGIN=http://localhost:10000 -e LOCAL_TEST=1 -e VISITOR_KEY -e Limits__guest=1 ledgerdesk:test
             curl -fsS --retry 15 --retry-all-errors --retry-delay 2 http://localhost:10000/health
           }
           start
           url=http://localhost:10000/api
-          curl -fsS -c cookie -H 'X-Desk: 1' --json '{"name":"Test Owner","business":"Container test","email":"ci@example.test","password":"CI-only-passphrase","confirm":"CI-only-passphrase"}' "$url/register"
+          node edge/check.mjs
+          proof=$(node -e 'const c=require("crypto"),body="v1."+Math.floor(Date.now()/1000)+"."+"a".repeat(64); console.log(body+"."+c.createHmac("sha256",process.env.VISITOR_KEY).update(body).digest("hex"))')
+          curl -fsS -H "X-Visitor: $proof" -c cookie -H 'X-Desk: 1' --json '{"name":"Test Owner","business":"Container test","email":"ci@example.test","password":"CI-only-passphrase","confirm":"CI-only-passphrase"}' "$url/register"
           curl -fsS -b cookie "$url/me" | jq -er .workspace.id > before
           docker rm -f web
           start
