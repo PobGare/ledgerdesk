@@ -1,3 +1,4 @@
+import { VisitorError } from "./src/visitor";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -228,7 +229,11 @@ function Login({ pending }: { pending: boolean }) {
     trials: boolean;
     mail: boolean;
   }>("config", !pending);
+  const [challengeId, refreshChallenge] = useState(0);
   const login = useMutation({
+    onError: (err) => {
+      if (!(err instanceof VisitorError)) refreshChallenge((id) => id + 1);
+    },
     mutationFn: ([path, data]: [string, unknown]) => api(path, data),
     onSuccess: () => switchSession("/overview"),
   });
@@ -343,7 +348,7 @@ function Login({ pending }: { pending: boolean }) {
         )}
         {mode !== "login" && config?.siteKey && (
           <SecurityCheck
-            key={login.submittedAt}
+            key={challengeId}
             site={config.siteKey}
             action={mode}
           />

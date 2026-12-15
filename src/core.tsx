@@ -1,3 +1,4 @@
+import { visitorProof } from "./visitor";
 import {
   createContext,
   useContext,
@@ -46,22 +47,7 @@ export async function api<T>(
     location.hostname === "ledgerdesk-workspace.onrender.com" &&
     ["login", "register", "trial", "demo", "recover", "redeem"].includes(path)
   ) {
-    try {
-      const response = await fetch(
-        "https://ledgerdesk-visitor.9poblox.workers.dev/proof",
-        {
-          credentials: "omit",
-          cache: "no-store",
-          referrerPolicy: "no-referrer",
-          redirect: "error",
-          signal: AbortSignal.timeout(10000),
-        },
-      );
-      if (!response.ok) throw Error();
-      visitor["X-Visitor"] = await response.text();
-    } catch {
-      throw Error("Visitor verification unavailable. Please retry.");
-    }
+    visitor["X-Visitor"] = await visitorProof();
   }
   const send = () =>
     fetch("/api/" + (path === "me" ? "session" : path), {
